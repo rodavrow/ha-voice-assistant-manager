@@ -723,7 +723,9 @@ def test_the_talk_page_shows_its_camera_buttons_only_when_the_server_says_ready(
     assert script.count('data-camera="this" hidden disabled') == 1
     assert "this._photoReady = !!(result.photo && result.photo.ready);" in script
     assert "button.hidden = !this._photoReady;" in script
-    assert 'if (this._state !== "idle" || this._closed || !this._photoReady) return;' in script
+    # And the camera never opens without it, whatever the page is doing.
+    opening = script[script.index("  async _openCamera(") :]
+    assert opening.lstrip().splitlines()[1].strip() == "if (this._closed || !this._photoReady) return;"
 
 
 def test_the_talk_page_sends_a_shrunk_photo_and_can_take_it_back():
@@ -735,12 +737,33 @@ def test_the_talk_page_sends_a_shrunk_photo_and_can_take_it_back():
     assert '"image/jpeg", PHOTO_QUALITY' in script
 
 
-def test_the_talk_page_never_runs_the_camera_with_the_microphone():
+def test_the_talk_page_turns_the_camera_off_before_the_photo_is_sent():
     script = (FRONTEND / "talk.js").read_text(encoding="utf-8")
 
-    assert 'button.disabled = state !== "idle";' in script
     use = script[script.index("  async _usePicture(") :]
     assert use.index("this._stopCamera();") < use.index("callWS")
+
+
+def test_a_camera_button_takes_over_from_listening_and_nothing_heard_is_sent():
+    """A talk from a shortcut listens at once, so a photo could never be taken first. A
+    camera button now gives up the turn being listened to: no end of audio is sent (which
+    would have Home Assistant answer what it heard), the run is let go of instead."""
+    script = (FRONTEND / "talk.js").read_text(encoding="utf-8")
+
+    # Usable when idle, and while listening once the run is under way; never once what
+    # was said is with the assistant (thinking, speaking).
+    assert 'button.disabled = state !== "idle" && !sends;' in script
+    opening = script[script.index("  async _openCamera(") :]
+    opening = opening[: opening.index("\n  }\n")]
+    assert 'if (this._state === "listening" && this._run) {' in opening
+    assert "this._cancelRun();" in opening
+    assert '} else if (this._state !== "idle") {' in opening
+    cancel = script[script.index("  _cancelRun() {") :]
+    cancel = cancel[: cancel.index("\n  }\n")]
+    assert "run.unsubscribe()" in cancel
+    assert "_stopSending" not in cancel and "_sendEnd" not in cancel
+    # A turn given up before Home Assistant had started it is let go of once it starts.
+    assert "if (this._run !== run) run.unsubscribe();" in script
 
 
 def test_the_settings_page_has_the_photos_block_with_its_test():

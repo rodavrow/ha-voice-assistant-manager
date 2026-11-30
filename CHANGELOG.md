@@ -3,6 +3,15 @@
 All notable changes to Voice Assistant Manager. Versions follow the `version` in
 `custom_components/voice_assistant_manager/manifest.json`.
 
+## Unreleased
+
+### Changed
+
+- **A photo can be taken while the avatar is listening.** A talk opened from a shortcut
+  listens at once, so the **Me** and **This** buttons could not be used before speaking.
+  Tapping one while the page listens now gives up that turn (nothing that was heard reaches
+  the assistant) and opens the camera. After the photo, tap the microphone and ask.
+
 ## 1.0.0 - 2026-11-29
 
 ### Added
