@@ -132,7 +132,8 @@ In a talk you can take a photo and ask about it: "how do I look?", "what is this
 - **One photo, one turn.** The photo goes with the next thing you say and is then dropped. The description stays in the conversation, so a follow-up question needs no new photo. A photo that is not asked about within two minutes is dropped too. The ✕ on the small picture above the microphone takes it back.
 - **Nothing is kept.** The photo is shrunk on the phone (1280 pixels on its long side), held in Home Assistant's memory for that one turn, and handed to the AI Task. Voice Assistant Manager writes it nowhere. It does leave your network: the photo and your question go to the provider of the AI Task's model. Home Assistant's media browser lists a source called "Voice Assistant Manager (photos are not kept)": that is how the photo is handed to the AI Task, and it is always empty.
 - **When the photo cannot be looked at** (the model is down or too slow: it gets 10 seconds), the turn goes on and the assistant says it could not see it. It never guesses.
-- **The camera is off whenever the microphone is on,** and it is only ever on while the viewfinder is open.
+- **A camera button also works while the page is listening,** as it is right after a talk opens from a shortcut. Tapping one gives up that turn: what the microphone heard so far is thrown away and never reaches the assistant, and the viewfinder opens. After the photo, or after **Cancel**, tap the microphone to speak. The buttons are off while the assistant is thinking or speaking, since your words are with it by then.
+- **The camera is only ever on while the viewfinder is open,** and the page never listens while it is.
 - **With a photo, the request always goes to the main agent:** a favorite is not played and no built-in command is run for it.
 - **Only for the two people.** A photo from a user who is not Person 1 or Person 2 is dropped unused.
 

@@ -371,8 +371,9 @@ class VamTalk extends HTMLElement {
     const sends = state === "listening" && this._run !== null;
     this._micButton.disabled = state !== "idle" && !sends;
     this._micButton.setAttribute("aria-label", sends ? TEXTS.send : TEXTS.speak);
-    // A photo is taken between turns only, never while the microphone is open.
-    for (const button of this._shootButtons) button.disabled = state !== "idle";
+    // A photo is taken between turns, or in place of the turn being listened to (a talk
+    // from a shortcut listens at once): never once what was said is with the assistant.
+    for (const button of this._shootButtons) button.disabled = state !== "idle" && !sends;
     this._status.textContent = text === undefined ? TEXTS[state] || "" : text;
     this._status.classList.toggle("bad", !!bad);
   }
@@ -414,7 +415,13 @@ class VamTalk extends HTMLElement {
 
   /** Open the viewfinder on the front camera ("me") or the back one ("this"). */
   async _openCamera(which) {
-    if (this._state !== "idle" || this._closed || !this._photoReady) return;
+    if (this._closed || !this._photoReady) return;
+    if (this._state === "listening" && this._run) {
+      // The photo comes first: what the microphone heard so far is not sent.
+      this._cancelRun();
+    } else if (this._state !== "idle") {
+      return;
+    }
     this._set("camera");
     this._finderNote.textContent = "";
     this._shutter.disabled = true;
@@ -602,7 +609,11 @@ class VamTalk extends HTMLElement {
         conversation_id: this._conversationId,
         input: { sample_rate: mic.context.sampleRate },
       });
+      // Ended or cancelled while Home Assistant was still starting it: let go of it now.
+      if (this._run !== run) run.unsubscribe();
     } catch (err) {
+      // A turn that was given up meanwhile has nothing left to report.
+      if (this._run !== run) return;
       this._endRun();
       this._set("idle", TEXTS.failed.replace("{reason}", reason(err)), true);
     }
@@ -695,6 +706,21 @@ class VamTalk extends HTMLElement {
     if (!run) return;
     this._run = null;
     this._stopSending(run);
+    if (this._mic) this._mic.node.port.onmessage = null;
+    if (run.unsubscribe) run.unsubscribe();
+  }
+
+  /**
+   * Give up the turn being listened to, so that nothing of it reaches the assistant. No end
+   * of audio is sent, which would have Home Assistant work with what it heard: letting go
+   * of the run makes Home Assistant cancel it (its websocket command cancels the run's task).
+   */
+  _cancelRun() {
+    const run = this._run;
+    if (!run) return;
+    this._run = null;
+    run.sending = false;
+    run.waiting = [];
     if (this._mic) this._mic.node.port.onmessage = null;
     if (run.unsubscribe) run.unsubscribe();
   }
