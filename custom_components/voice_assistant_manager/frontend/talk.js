@@ -151,6 +151,7 @@ class VamTalk extends HTMLElement {
     this._run = null; // the pipeline run under way: { unsubscribe, handler, ended }
     this._mic = null; // { stream, context, node } once the microphone was opened
     this._levels = null; // { context, analyser, data } listening to the avatar's own sound
+    this._ws = TALK_WS;
     // Photos: whether one can be shown to this assistant at all (the server says so when the
     // talk opens), the camera while the viewfinder is open, and the photo that waits to be
     // asked about: { url } of its thumbnail.
@@ -265,7 +266,9 @@ class VamTalk extends HTMLElement {
    * lets a page do that without a tap; elsewhere it waits for the tap as usual. `zoom` is how
    * far the picture is zoomed in on an upright screen, in percent.
    */
-  async open({ hass, entryId, title, listen, zoom }) {
+  async open({ hass, entryId, title, listen, zoom, ws }) {
+    // The page's own commands for a talk: the Voice Manager page's, or My assistant's.
+    this._ws = ws || TALK_WS;
     this._autoListen = !!listen;
     if (Number.isFinite(zoom)) this.style.setProperty("--zoom", String(Math.min(100, Math.max(0, zoom)) / 100));
     this._hass = hass;
@@ -293,7 +296,7 @@ class VamTalk extends HTMLElement {
     try {
       await pc.setLocalDescription(await pc.createOffer());
       await this._gathered(pc);
-      const result = await hass.callWS({ type: `${TALK_WS}/open`, entry_id: entryId, sdp: pc.localDescription.sdp });
+      const result = await hass.callWS({ type: `${this._ws}/open`, entry_id: entryId, sdp: pc.localDescription.sdp });
       if (this._closed) return;
       if (result.ok === false) {
         this._fail(Object.values(result.errors || {}).join(" "));
@@ -497,7 +500,7 @@ class VamTalk extends HTMLElement {
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", PHOTO_QUALITY));
       if (!blob) throw new Error("no picture");
       const data = await this._base64(blob);
-      const result = await this._hass.callWS({ type: `${TALK_WS}/photo`, entry_id: this._entryId, data });
+      const result = await this._hass.callWS({ type: `${this._ws}/photo`, entry_id: this._entryId, data });
       if (this._closed) return;
       if (result.ok === false) throw new Error(Object.values(result.errors || {}).join(" "));
       this._dropPhoto(false);
@@ -527,7 +530,7 @@ class VamTalk extends HTMLElement {
     this._chip.hidden = true;
     if (photo.url !== this._shownPhoto) URL.revokeObjectURL(photo.url);
     if (!tell) return;
-    this._hass.callWS({ type: `${TALK_WS}/photo_clear`, entry_id: this._entryId }).catch(() => {});
+    this._hass.callWS({ type: `${this._ws}/photo_clear`, entry_id: this._entryId }).catch(() => {});
     if (this._state === "idle") this._set("idle", this._readyText());
   }
 
@@ -802,7 +805,7 @@ class VamTalk extends HTMLElement {
     }
     this._video.srcObject = null;
     if (this._hass && this._entryId) {
-      this._hass.callWS({ type: `${TALK_WS}/close`, entry_id: this._entryId }).catch(() => {});
+      this._hass.callWS({ type: `${this._ws}/close`, entry_id: this._entryId }).catch(() => {});
     }
   }
 }

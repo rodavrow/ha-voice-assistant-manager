@@ -7,6 +7,7 @@ connection alone and refuses anything that is not that person's own router, pers
 facts or reminders. Nothing here takes a role or a user from the page.
 """
 
+import contextlib
 import logging
 import re
 from datetime import date
@@ -18,6 +19,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
+from . import talk, talk_api
 from .chat_show import get_manager
 from .favorites import (
     HOUSEHOLD,
@@ -44,7 +46,7 @@ from .mine import (
     my_routers,
     owns_global_list,
 )
-from .panel import panel_state
+from .panel import panel_state, talk_zoom
 from .panel_api import (
     LINE_PREVIEW_LENGTH,
     chat_default_limits,
@@ -175,11 +177,31 @@ async def _router_view(
         "calendars": _calendar_rows(hass, settings, mine),
         # Without the script the page hides its add form instead of offering one that fails.
         "can_add": can_add_reminders(hass),
+        # Talking to this assistant's avatar on the page: whether it can be done, and if
+        # not, why, in words for someone who cannot change the settings themselves.
+        "talk": await _talk_view(hass, entry),
         "memory": [
             {"key": key, "label": label, "items": memory.items(key)}
             for key, label in memory_list_choices(memory, mine["entry_id"], settings)
             if key in keys
         ],
+    }
+
+
+# Why a talk cannot be opened, said to someone who is no administrator.
+TALK_TEXTS = {
+    "talk_no_avatar": "mine_talk_no_avatar",
+    "talk_no_pipeline": "mine_talk_no_pipeline",
+}
+
+
+async def _talk_view(hass: HomeAssistant, entry: Any) -> dict[str, Any]:
+    reason = talk_api.unavailable(hass, entry)
+    return {
+        "available": reason is None,
+        "reason": await _error_text(hass, TALK_TEXTS[reason]) if reason else "",
+        "zoom": talk_zoom(hass, entry.entry_id),
+        "photo": talk_api.photo_view(hass, entry, public=True)["ready"],
     }
 
 
@@ -621,6 +643,73 @@ async def ws_chat_stop(
     connection.send_result(msg["id"], {"ok": True})
 
 
+# Talking to the avatar of one's own assistant (talk.py). The talk is the user's who opened
+# it; the turn that follows is theirs too, so the assistant answers them as the person they
+# are in it. Only an assistant the user is a person of can be opened.
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{PREFIX}/talk/open",
+        vol.Required("entry_id"): _ID,
+        vol.Required("sdp"): vol.All(str, vol.Length(min=1, max=talk_api.MAX_SDP)),
+    }
+)
+@websocket_api.async_response
+async def ws_talk_open(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    mine = await _own_router(hass, connection, msg)
+    if mine is None:
+        return
+    entry = hass.config_entries.async_get_entry(mine["entry_id"])
+    await talk_api.async_open(hass, connection, msg, entry, public=True, texts=TALK_TEXTS)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{PREFIX}/talk/close", vol.Required("entry_id"): _ID}
+)
+@callback
+def ws_talk_close(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """End the page's own talk with this assistant. None open is no error; someone else's
+    talk is never closed (talk.close goes by the user)."""
+    talk.close(hass, msg["entry_id"], connection.user.id)
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{PREFIX}/talk/photo",
+        vol.Required("entry_id"): _ID,
+        vol.Required("data"): vol.All(str, vol.Length(min=1, max=talk_api.MAX_PHOTO_TEXT)),
+    }
+)
+@websocket_api.async_response
+async def ws_talk_photo(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    mine = await _own_router(hass, connection, msg)
+    if mine is None:
+        return
+    entry = hass.config_entries.async_get_entry(mine["entry_id"])
+    await talk_api.async_keep_photo(hass, connection, msg, entry)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{PREFIX}/talk/photo_clear", vol.Required("entry_id"): _ID}
+)
+@callback
+def ws_talk_photo_clear(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Drop the photo that waits in the page's own talk. None waiting is no error."""
+    with contextlib.suppress(talk.TalkRefused):
+        talk.set_photo(hass, msg["entry_id"], connection.user.id, None)
+    connection.send_result(msg["id"], {"ok": True})
+
+
 @callback
 def async_register_mine_commands(hass: HomeAssistant) -> None:
     """Register the commands of the My assistant page. Called once per start."""
@@ -639,5 +728,9 @@ def async_register_mine_commands(hass: HomeAssistant) -> None:
         ws_chat_state,
         ws_chat_start,
         ws_chat_stop,
+        ws_talk_open,
+        ws_talk_close,
+        ws_talk_photo,
+        ws_talk_photo_clear,
     ):
         websocket_api.async_register_command(hass, command)
