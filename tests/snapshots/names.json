@@ -27,6 +27,7 @@
     "voice_assistant_manager/me/talk/open",
     "voice_assistant_manager/me/talk/photo",
     "voice_assistant_manager/me/talk/photo_clear",
+    "voice_assistant_manager/me/talk/set_zoom",
     "voice_assistant_manager/panel/chat/save_defaults",
     "voice_assistant_manager/panel/chat/save_stage",
     "voice_assistant_manager/panel/chat/start",

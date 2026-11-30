@@ -46,7 +46,7 @@ from .mine import (
     my_routers,
     owns_global_list,
 )
-from .panel import panel_state, talk_zoom
+from .panel import async_set_my_talk_zoom, is_talk_zoom, my_talk_zoom, panel_state
 from .panel_api import (
     LINE_PREVIEW_LENGTH,
     chat_default_limits,
@@ -179,7 +179,7 @@ async def _router_view(
         "can_add": can_add_reminders(hass),
         # Talking to this assistant's avatar on the page: whether it can be done, and if
         # not, why, in words for someone who cannot change the settings themselves.
-        "talk": await _talk_view(hass, entry),
+        "talk": await _talk_view(hass, entry, user_id),
         "memory": [
             {"key": key, "label": label, "items": memory.items(key)}
             for key, label in memory_list_choices(memory, mine["entry_id"], settings)
@@ -195,12 +195,14 @@ TALK_TEXTS = {
 }
 
 
-async def _talk_view(hass: HomeAssistant, entry: Any) -> dict[str, Any]:
+async def _talk_view(hass: HomeAssistant, entry: Any, user_id: str) -> dict[str, Any]:
     reason = talk_api.unavailable(hass, entry)
     return {
         "available": reason is None,
         "reason": await _error_text(hass, TALK_TEXTS[reason]) if reason else "",
-        "zoom": talk_zoom(hass, entry.entry_id),
+        # How far the picture is zoomed in when held upright: this person's own choice,
+        # which starts at the assistant's.
+        "zoom": my_talk_zoom(hass, entry.entry_id, user_id),
         "photo": talk_api.photo_view(hass, entry, public=True)["ready"],
     }
 
@@ -666,6 +668,33 @@ async def ws_talk_open(
     await talk_api.async_open(hass, connection, msg, entry, public=True, texts=TALK_TEXTS)
 
 
+def _zoom(value: Any) -> int:
+    # Any: whatever the page sent; only a whole percentage from 0 to 100 is one.
+    if not is_talk_zoom(value):
+        raise vol.Invalid("a whole percentage from 0 to 100")
+    return int(value)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{PREFIX}/talk/set_zoom",
+        vol.Required("entry_id"): _ID,
+        vol.Required("zoom"): _zoom,
+    }
+)
+@websocket_api.async_response
+async def ws_talk_set_zoom(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Remember how far this person wants the avatar zoomed in when their screen is held
+    upright. It is their own: the assistant's zoom and the other person's do not change."""
+    mine = await _own_router(hass, connection, msg)
+    if mine is None:
+        return
+    zoom = await async_set_my_talk_zoom(hass, mine["entry_id"], connection.user.id, msg["zoom"])
+    connection.send_result(msg["id"], {"ok": True, "zoom": zoom})
+
+
 @websocket_api.websocket_command(
     {vol.Required("type"): f"{PREFIX}/talk/close", vol.Required("entry_id"): _ID}
 )
@@ -730,6 +759,7 @@ def async_register_mine_commands(hass: HomeAssistant) -> None:
         ws_chat_stop,
         ws_talk_open,
         ws_talk_close,
+        ws_talk_set_zoom,
         ws_talk_photo,
         ws_talk_photo_clear,
     ):

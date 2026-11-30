@@ -237,3 +237,65 @@ def test_a_link_with_talk_opens_the_talk_when_the_page_loads():
     assert "this._followTalkLink();" in load
     assert 'url.searchParams.delete("talk");' in script
     assert "this._openTalk(router, true);" in script
+
+
+# The upright zoom is each person's own
+
+
+async def test_a_persons_zoom_starts_at_the_assistants(hass, mine, jeeves):
+    from custom_components.voice_assistant_manager.panel import async_set_talk_zoom
+
+    await async_set_talk_zoom(hass, jeeves.entry.entry_id, 80)
+
+    assert (await router_view(mine))["talk"]["zoom"] == 80
+
+
+async def test_a_person_sets_their_own_zoom_and_nobody_elses(hass, mine, jeeves, hass_storage):
+    from custom_components.voice_assistant_manager.panel import my_talk_zoom, talk_zoom
+
+    entry_id = jeeves.entry.entry_id
+
+    answer = await mine.ok("talk/set_zoom", entry_id=entry_id, zoom=20)
+
+    assert answer == {"ok": True, "zoom": 20}
+    assert (await router_view(mine))["talk"]["zoom"] == 20
+    # The assistant's zoom, which the Voice Manager page uses, and the other person's stay.
+    assert talk_zoom(hass, entry_id) == 50
+    assert my_talk_zoom(hass, entry_id, "u-sam") == 50
+    stored = hass_storage["voice_assistant_manager.panel"]["data"]
+    assert stored["my_talk_zoom"] == {entry_id: {jeeves.user.id: 20}}
+
+
+async def test_a_zoom_equal_to_the_assistants_is_not_kept(hass, mine, jeeves, hass_storage):
+    entry_id = jeeves.entry.entry_id
+    await mine.ok("talk/set_zoom", entry_id=entry_id, zoom=20)
+
+    await mine.ok("talk/set_zoom", entry_id=entry_id, zoom=50)
+
+    assert "my_talk_zoom" not in hass_storage["voice_assistant_manager.panel"]["data"]
+
+
+async def test_the_zoom_of_an_assistant_the_person_is_not_in_is_refused(hass, mine, jeeves):
+    other = await alex_router(hass, MockUser(id="someone-else"), title="Ada")
+
+    said = await mine.refused("talk/set_zoom", entry_id=other.entry_id, zoom=20)
+
+    assert said == NOT_YOURS
+
+
+@pytest.mark.parametrize("zoom", [-5, 101, 12.5, "30", True, None])
+async def test_a_zoom_that_is_no_percentage_is_refused(hass, mine, jeeves, zoom):
+    answer = await mine.call("talk/set_zoom", entry_id=jeeves.entry.entry_id, zoom=zoom)
+
+    assert answer["success"] is False
+    assert answer["error"]["code"] == "invalid_format"
+
+
+def test_only_whole_percentages_per_person_are_read_back_from_the_store():
+    from custom_components.voice_assistant_manager.panel import stored_my_talk_zoom
+
+    stored = {"my_talk_zoom": {"a": {"u1": 0, "u2": 101, "u3": "30"}, "b": [1], "c": {"u": True}}}
+
+    assert stored_my_talk_zoom(stored) == {"a": {"u1": 0}}
+    assert stored_my_talk_zoom({"my_talk_zoom": [1]}) == {}
+    assert stored_my_talk_zoom(None) == {}

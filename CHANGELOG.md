@@ -13,7 +13,9 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
   are on. The section also shows the link that opens the talk with one tap
   (`my-assistant?talk=` and the assistant's name), ready to copy for the Home Assistant app
   and for a browser, with the steps to put it in a shortcut on an iPhone, on its Action
-  button and on the Home Screen. Nobody can open an assistant they are not a person of.
+  button and on the Home Screen. A **Zoom when held upright** slider sets how far the
+  picture is zoomed in for that person alone, starting at the assistant's own zoom.
+  Nobody can open an assistant they are not a person of.
 
 ### Changed
 

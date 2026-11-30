@@ -134,6 +134,9 @@ h3 { margin: 0 0 4px; font-size: 16px; font-weight: 500; }
 .help.bad { color: var(--vpr-error); }
 .link-row { display: flex; gap: 8px; align-items: center; }
 .link-row input { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.field.zoom { margin-top: 14px; }
+.zoom input[type="range"] { flex: 1; min-width: 0; }
+.zoom-value { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
 .steps { margin: 6px 0 4px; padding-left: 22px; max-width: 66ch; }
 .steps li { padding: 3px 0; }
 .sub-head { margin: 18px 0 6px; }
@@ -1759,7 +1762,8 @@ class VoicePersonaRouterMine extends HTMLElement {
           h("button", { class: "btn primary", disabled: this._talkBusy || !!this._talk, onclick: () => this._openTalk(router, false) }, this._t("talk.open"))
         ),
         h("div", { class: "help" }, this._t("talk.open_help", { name: router.name })),
-        state.photo && h("div", { class: "help" }, this._t("talk.photo_on"))
+        state.photo && h("div", { class: "help" }, this._t("talk.photo_on")),
+        this._talkZoom(router)
       ),
       h(
         "div",
@@ -1777,6 +1781,42 @@ class VoicePersonaRouterMine extends HTMLElement {
         h("div", { class: "help" }, this._t("talk.home_help"))
       ),
     ];
+  }
+
+  /**
+   * How far this assistant's avatar is zoomed in when this person's screen is held upright.
+   * It is their own choice and starts at the assistant's. Saved when the slider is let go.
+   */
+  _talkZoom(router) {
+    const shown = h("span", { class: "zoom-value" }, `${router.talk.zoom}%`);
+    const slider = h("input", {
+      type: "range",
+      id: "talk-zoom",
+      min: "0",
+      max: "100",
+      step: "5",
+      value: String(router.talk.zoom),
+      oninput: (ev) => (shown.textContent = `${ev.target.value}%`),
+      onchange: (ev) => this._saveTalkZoom(router, Number(ev.target.value)),
+    });
+    return h(
+      "div",
+      { class: "field zoom" },
+      h("label", { for: "talk-zoom" }, this._t("talk.zoom")),
+      h("div", { class: "link-row" }, slider, shown),
+      h("div", { class: "help" }, this._t("talk.zoom_help"))
+    );
+  }
+
+  async _saveTalkZoom(router, zoom) {
+    try {
+      const result = await this._call("talk/set_zoom", { entry_id: router.entry_id, zoom });
+      if (result.ok === false) throw new Error(refusal(result));
+      router.talk.zoom = zoom;
+    } catch (err) {
+      this._toast(reason(err) || this._t("talk.zoom_failed"));
+      this._render();
+    }
   }
 
   /** A link to copy: shown in a field, so pressing and holding it works where Copy does not. */

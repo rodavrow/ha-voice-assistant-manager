@@ -352,6 +352,9 @@
       "mine.talk.photo_on": "You can show the avatar a photo: the buttons Me and This next to the microphone take one with the front or the back camera.",
       "mine.talk.shortcut_lede": "A link to this page with ?talk= and the assistant's name starts the talk at once, with the microphone already listening. Put that link in a shortcut on your phone.",
       "mine.talk.shortcut_title": "Open it with one tap",
+      "mine.talk.zoom": "Zoom when held upright",
+      "mine.talk.zoom_failed": "The zoom could not be saved.",
+      "mine.talk.zoom_help": "0% shows the whole picture with black bars above and below, 100% fills the screen and cuts off the sides. Held sideways the whole picture always shows. This is your own choice for this assistant; it saves by itself.",
       "mine.title": "My assistant",
       "mine.unlinked": "You are not linked to an assistant yet. Ask an administrator to open the Voice Manager page, go to People, and choose you as the Home Assistant user of Person 1 or Person 2.",
       "mine.unlinked_title": "Not linked yet"
