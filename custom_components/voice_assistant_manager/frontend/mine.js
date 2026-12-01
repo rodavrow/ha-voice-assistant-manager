@@ -16,6 +16,11 @@ const { h, takeEarlyProperties, PRIVATE_PREFIX, MAX_PERSONA, MAX_TITLE, MAX_FAVO
   new URL(`vam_common.js${new URL(import.meta.url).search}`, import.meta.url).href
 );
 
+// Talking to an assistant's avatar on this page (talk.js), with this page's own commands.
+const TALK_URL = new URL(`talk.js${new URL(import.meta.url).search}`, import.meta.url).href;
+const TALK_ELEMENT = "vam-talk";
+const PAGE_PATH = "my-assistant";
+
 const DAYS = ["today", "tomorrow", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
 /** A readable reason from a websocket error or an Error. */
@@ -34,6 +39,7 @@ const SECTIONS = [
   { id: "memory", icon: "mdi:head-lightbulb-outline" },
   { id: "favorites", icon: "mdi:star-outline" },
   { id: "chat", icon: "mdi:forum-outline" },
+  { id: "talk", icon: "mdi:video-account" },
   { id: "shared", icon: "mdi:home-account" },
 ];
 
@@ -126,6 +132,14 @@ h3 { margin: 0 0 4px; font-size: 16px; font-weight: 500; }
 .field > label, .field > .label { font-weight: 500; }
 .help { color: var(--vpr-muted); font-size: 13.5px; max-width: 66ch; }
 .help.bad { color: var(--vpr-error); }
+.link-row { display: flex; gap: 8px; align-items: center; }
+.link-row input { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.field.zoom { margin-top: 14px; }
+.zoom input[type="range"] { flex: 1; min-width: 0; }
+.zoom-value { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
+.steps { margin: 6px 0 4px; padding-left: 22px; max-width: 66ch; }
+.steps li { padding: 3px 0; }
+.sub-head { margin: 18px 0 6px; }
 .field.switch { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 16px; }
 .field.switch .help { grid-column: 1; }
 .field.switch .toggle { grid-column: 2; grid-row: 1 / span 2; }
@@ -320,6 +334,11 @@ class VoicePersonaRouterMine extends HTMLElement {
     this._viewer = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
     this._here = `page:${this._viewer}`;
     this._stage = null; // { box, card, lock }
+    this._talk = null; // the open talk with an avatar (talk.js), over the page
+    this._talkBusy = false;
+    this._copied = ""; // which link was just copied, for its button
+    // A link to this page with ?talk=<assistant> opens that talk at once (a phone shortcut).
+    this._onLocation = () => this._followTalkLink();
   }
 
   set hass(hass) {
@@ -328,6 +347,7 @@ class VoicePersonaRouterMine extends HTMLElement {
     const menu = this.shadowRoot.querySelector("ha-menu-button");
     if (menu) menu.hass = hass;
     if (this._stage) this._stage.card.hass = hass;
+    if (this._talk) this._talk.hass = hass;
     if (first) this._load();
   }
 
@@ -341,11 +361,17 @@ class VoicePersonaRouterMine extends HTMLElement {
     takeEarlyProperties(this, ["narrow", "hass"]);
     if (!this.shadowRoot.firstChild) this._render();
     else if (this._section === "chat") this._loadChat();
+    window.addEventListener("location-changed", this._onLocation);
+    window.addEventListener("popstate", this._onLocation);
+    this._followTalkLink();
   }
 
   disconnectedCallback() {
     this._stopChatPoll();
     this._closeStage();
+    if (this._talk) this._talk.close();
+    window.removeEventListener("location-changed", this._onLocation);
+    window.removeEventListener("popstate", this._onLocation);
   }
 
   // Data.
@@ -368,6 +394,7 @@ class VoicePersonaRouterMine extends HTMLElement {
     if (this._router) this._loadReminders();
     if (this._router && this._section === "favorites") this._loadFavorites();
     if (this._router && this._section === "chat") this._loadChat();
+    this._followTalkLink();
   }
 
   get _router() {
@@ -682,6 +709,7 @@ class VoicePersonaRouterMine extends HTMLElement {
       memory: () => this._memory(),
       favorites: () => this._favorites(),
       chat: () => this._chatShow(),
+      talk: () => this._talkView(),
       shared: () => this._shared(),
     }[this._section];
     return h("main", {}, draw());
@@ -1695,6 +1723,191 @@ class VoicePersonaRouterMine extends HTMLElement {
   }
 
   // Shared settings, read-only.
+
+  // Talking to the avatar.
+
+  /** The name a link names this assistant by: its assistant name, unless another of this
+   * person's assistants goes by the same, then its id. */
+  _talkName(router) {
+    const same = this._data.routers.filter((other) => other.assistant === router.assistant);
+    return same.length === 1 && router.assistant ? router.assistant : router.entry_id;
+  }
+
+  _talkLinks(router) {
+    const query = `?talk=${encodeURIComponent(this._talkName(router))}`;
+    return {
+      app: `homeassistant://navigate/${PAGE_PATH}${query}`,
+      web: `${window.location.origin}/${PAGE_PATH}${query}`,
+    };
+  }
+
+  _talkView() {
+    const router = this._router;
+    const state = router.talk || { available: false, reason: "" };
+    const lede = this._t("talk.lede", { title: router.title });
+    if (!state.available) {
+      return [this._head("talk", lede), h("div", { class: "card" }, h("div", { class: "notice", role: "status" }, state.reason))];
+    }
+    const links = this._talkLinks(router);
+    const steps = (prefix, count) =>
+      h("ol", { class: "steps" }, Array.from({ length: count }, (_, i) => h("li", {}, this._t(`talk.${prefix}_${i + 1}`, { title: router.title }))));
+    return [
+      this._head("talk", lede),
+      h(
+        "div",
+        { class: "card" },
+        h(
+          "div",
+          { class: "row-actions" },
+          h("button", { class: "btn primary", disabled: this._talkBusy || !!this._talk, onclick: () => this._openTalk(router, false) }, this._t("talk.open"))
+        ),
+        h("div", { class: "help" }, this._t("talk.open_help", { name: router.name })),
+        state.photo && h("div", { class: "help" }, this._t("talk.photo_on")),
+        this._talkZoom(router)
+      ),
+      h(
+        "div",
+        { class: "card" },
+        h("h3", {}, this._t("talk.shortcut_title")),
+        h("p", { class: "intro" }, this._t("talk.shortcut_lede")),
+        this._linkField("app", links.app),
+        this._linkField("web", links.web),
+        h("h3", { class: "sub-head" }, this._t("talk.iphone_title")),
+        steps("iphone", 6),
+        h("h3", { class: "sub-head" }, this._t("talk.action_title")),
+        h("div", { class: "help" }, this._t("talk.action_help")),
+        steps("action", 4),
+        h("h3", { class: "sub-head" }, this._t("talk.home_title")),
+        h("div", { class: "help" }, this._t("talk.home_help"))
+      ),
+    ];
+  }
+
+  /**
+   * How far this assistant's avatar is zoomed in when this person's screen is held upright.
+   * It is their own choice and starts at the assistant's. Saved when the slider is let go.
+   */
+  _talkZoom(router) {
+    const shown = h("span", { class: "zoom-value" }, `${router.talk.zoom}%`);
+    const slider = h("input", {
+      type: "range",
+      id: "talk-zoom",
+      min: "0",
+      max: "100",
+      step: "5",
+      value: String(router.talk.zoom),
+      oninput: (ev) => (shown.textContent = `${ev.target.value}%`),
+      onchange: (ev) => this._saveTalkZoom(router, Number(ev.target.value)),
+    });
+    return h(
+      "div",
+      { class: "field zoom" },
+      h("label", { for: "talk-zoom" }, this._t("talk.zoom")),
+      h("div", { class: "link-row" }, slider, shown),
+      h("div", { class: "help" }, this._t("talk.zoom_help"))
+    );
+  }
+
+  async _saveTalkZoom(router, zoom) {
+    try {
+      const result = await this._call("talk/set_zoom", { entry_id: router.entry_id, zoom });
+      if (result.ok === false) throw new Error(refusal(result));
+      router.talk.zoom = zoom;
+    } catch (err) {
+      this._toast(reason(err) || this._t("talk.zoom_failed"));
+      this._render();
+    }
+  }
+
+  /** A link to copy: shown in a field, so pressing and holding it works where Copy does not. */
+  _linkField(which, link) {
+    const id = `talk-link-${which}`;
+    const field = h("input", { type: "text", id, readOnly: true, value: link, onfocus: (ev) => ev.target.select() });
+    field.dataset.key = id;
+    return h(
+      "div",
+      { class: "field" },
+      h("label", { for: id }, this._t(`talk.link_${which}`)),
+      h(
+        "div",
+        { class: "link-row" },
+        field,
+        h("button", { class: "btn small", onclick: () => this._copyLink(which, link) }, this._t(this._copied === which ? "talk.copied" : "talk.copy"))
+      ),
+      h("div", { class: "help" }, this._t(`talk.link_${which}_help`))
+    );
+  }
+
+  async _copyLink(which, link) {
+    try {
+      await navigator.clipboard.writeText(link);
+      this._copied = which;
+      this._render();
+    } catch (err) {
+      // A page that may not use the clipboard: the link is selected to copy by hand.
+      const field = this.shadowRoot.getElementById(`talk-link-${which}`);
+      if (field) {
+        field.focus();
+        field.select();
+      }
+      this._toast(this._t("talk.copy_failed"));
+      this._renderToast();
+    }
+  }
+
+  /**
+   * Open the talk a link asked for: ?talk= with the name, title or id of one of this
+   * person's assistants. The name is taken off the address at once, so the talk is not
+   * opened again by a redraw or by going back to the page.
+   */
+  _followTalkLink() {
+    if (!this._data || !this.isConnected) return;
+    const url = new URL(window.location.href);
+    const wanted = (url.searchParams.get("talk") || "").trim().toLowerCase();
+    if (!wanted) return;
+    url.searchParams.delete("talk");
+    window.history.replaceState(window.history.state, "", url);
+    const router = this._data.routers.find((item) =>
+      [item.entry_id, item.title, item.assistant].some((name) => String(name || "").toLowerCase() === wanted)
+    );
+    if (!router) {
+      this._toast(this._text("error.mine_not_yours", "That is not one of your assistants."));
+      this._renderToast();
+      return;
+    }
+    this._pickRouter(router.entry_id);
+    this._section = "talk";
+    this._stopChatPoll();
+    if (!router.talk || !router.talk.available) {
+      // The section says why.
+      this._render();
+      return;
+    }
+    this._openTalk(router, true);
+  }
+
+  async _openTalk(router, listen) {
+    if (this._talk || this._talkBusy) return;
+    this._talkBusy = true;
+    this._render();
+    try {
+      if (!customElements.get(TALK_ELEMENT)) await import(TALK_URL);
+      const talk = document.createElement(TALK_ELEMENT);
+      talk.addEventListener("vam-talk-closed", () => {
+        if (this._talk === talk) this._talk = null;
+        this._render();
+      });
+      // On the document, not in this page: drawing the page again would take it off for a
+      // moment, which ends the talk.
+      document.body.append(talk);
+      this._talk = talk;
+      talk.open({ hass: this._hass, entryId: router.entry_id, title: router.title, listen, zoom: router.talk.zoom, ws: `${WS}/talk` });
+    } catch (err) {
+      this._toast(this._t("talk.failed", { reason: reason(err) }));
+    }
+    this._talkBusy = false;
+    this._render();
+  }
 
   _shared() {
     const router = this._router;

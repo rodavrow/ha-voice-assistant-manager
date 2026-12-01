@@ -731,8 +731,8 @@ def test_the_talk_page_shows_its_camera_buttons_only_when_the_server_says_ready(
 def test_the_talk_page_sends_a_shrunk_photo_and_can_take_it_back():
     script = (FRONTEND / "talk.js").read_text(encoding="utf-8")
 
-    assert "`${TALK_WS}/photo`" in script
-    assert "`${TALK_WS}/photo_clear`" in script
+    assert "`${this._ws}/photo`" in script
+    assert "`${this._ws}/photo_clear`" in script
     assert "PHOTO_EDGE / Math.max(width, height)" in script
     assert '"image/jpeg", PHOTO_QUALITY' in script
 

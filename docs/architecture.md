@@ -421,7 +421,7 @@ Satellites without these entities are never touched.
 | Avatar, as a copy | Any | | | | The renderer's copy calls, a text-to-speech engine |
 | Chat show with avatars | A cast device, or the page | | As for a chat show | | The renderer's chat show calls, https for cast |
 | Satellite shows the avatar | Avatar mode in the firmware | | | | A renderer with `/offer` and `/humanaudio`; `/stream_audio` to stream |
-| Talk on the page | None | A logged-in administrator, who is answered as Person 1 or 2 only when that is their user | Main | A pipeline with speech-to-text and the avatar voice | A renderer with `/offer` and `/stream_audio`, ffmpeg, https or the app |
+| Talk on the page | None | A logged-in administrator on the Voice Manager page (answered as Person 1 or 2 only when that is their user), or Person 1 or 2 on My assistant | Main | A pipeline with speech-to-text and the avatar voice | A renderer with `/offer` and `/stream_audio`, ffmpeg, https or the app |
 | Showing a photo in a talk | None | As for a talk | Main, plus an AI Task that takes pictures | | A phone or browser with a camera, or a picture to choose |
 
 ## Mapping your own devices

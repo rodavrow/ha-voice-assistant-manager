@@ -81,6 +81,8 @@ class PanelState:
     # How far each assistant's avatar is zoomed in on an upright screen (talk.js), by config
     # entry id; only those that differ from the usual zoom.
     talk_zoom: dict[str, int] = field(default_factory=dict)
+    # The zoom a person chose for themselves on My assistant: entry id -> user id -> percent.
+    my_talk_zoom: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
 def _register(hass: HomeAssistant, state: PanelState, *, update: bool) -> None:
@@ -217,6 +219,25 @@ def stored_talk_zoom(stored: Any) -> dict[str, int]:
     }
 
 
+def stored_my_talk_zoom(stored: Any) -> dict[str, dict[str, int]]:
+    """The zooms people chose for themselves; a damaged part is dropped."""
+    saved = stored.get("my_talk_zoom") if isinstance(stored, dict) else None
+    if not isinstance(saved, dict):
+        return {}
+    found: dict[str, dict[str, int]] = {}
+    for entry_id, users in saved.items():
+        if not isinstance(entry_id, str) or not isinstance(users, dict):
+            continue
+        own = {
+            user_id: zoom
+            for user_id, zoom in users.items()
+            if isinstance(user_id, str) and is_talk_zoom(zoom)
+        }
+        if own:
+            found[entry_id] = own
+    return found
+
+
 def _data(state: PanelState) -> dict[str, Any]:
     data: dict[str, Any] = {"sidebar": state.sidebar, "guide": state.guide}
     if state.speaker_overrides:
@@ -229,6 +250,8 @@ def _data(state: PanelState) -> dict[str, Any]:
         data["chat_stage"] = asdict(state.chat_stage)
     if state.talk_zoom:
         data["talk_zoom"] = state.talk_zoom
+    if state.my_talk_zoom:
+        data["my_talk_zoom"] = state.my_talk_zoom
     return data
 
 
@@ -244,6 +267,30 @@ async def async_set_talk_zoom(hass: HomeAssistant, entry_id: str, zoom: int) -> 
         panel.talk_zoom.pop(entry_id, None)
     else:
         panel.talk_zoom[entry_id] = zoom
+    await panel.store.async_save(_data(panel))
+    return zoom
+
+
+def my_talk_zoom(hass: HomeAssistant, entry_id: str, user_id: str) -> int:
+    """The zoom this person sees on My assistant: their own, else the assistant's."""
+    own = panel_state(hass).my_talk_zoom.get(entry_id, {}).get(user_id)
+    return talk_zoom(hass, entry_id) if own is None else own
+
+
+async def async_set_my_talk_zoom(
+    hass: HomeAssistant, entry_id: str, user_id: str, zoom: int
+) -> int:
+    """Remember the zoom one person chose for one assistant's avatar. It is theirs alone:
+    the assistant's own zoom, and the other person's, stay as they are. One that equals
+    the assistant's is not kept, so that person follows the assistant's again."""
+    panel = panel_state(hass)
+    users = panel.my_talk_zoom.setdefault(entry_id, {})
+    if zoom == talk_zoom(hass, entry_id):
+        users.pop(user_id, None)
+    else:
+        users[user_id] = zoom
+    if not users:
+        panel.my_talk_zoom.pop(entry_id, None)
     await panel.store.async_save(_data(panel))
     return zoom
 
@@ -339,6 +386,7 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
         ),
         stage_url=f"{STAGE_SCRIPT_URL}?v={integration.version}",
         talk_zoom=stored_talk_zoom(stored),
+        my_talk_zoom=stored_my_talk_zoom(stored),
     )
     announcement_look.set_enabled(hass, state.announcement_look)
     data_keys.domain_data(hass)[data_keys.PANEL] = state

@@ -6,11 +6,8 @@ Every command is for admins only. Saving goes through the same rules as the Conf
 dialog (config_flow.py), so the page cannot store what the dialog would refuse.
 """
 
-import base64
-import binascii
 import contextlib
 import logging
-import time
 from collections.abc import Mapping
 from dataclasses import asdict
 from types import MappingProxyType
@@ -29,7 +26,7 @@ from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.translation import async_get_translations
 
 from . import photo as photos
-from . import stage, talk
+from . import stage, talk, talk_api
 from .announce import writer_agent
 from .avatar import CONF_AVATAR_ID, CONF_ENABLED, CONF_ENGINE, CONF_URL
 from .avatar import SUBENTRY_TYPE as AVATAR
@@ -739,58 +736,20 @@ async def chat_start_refusal(
 
 # Talking to an assistant's avatar on the page (talk.py).
 
-# An SDP offer is a few kilobytes.
-MAX_SDP = 64 * 1024
-
-
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{PREFIX}/talk/open",
         vol.Required("entry_id"): str,
-        vol.Required("sdp"): vol.All(str, vol.Length(min=1, max=MAX_SDP)),
+        vol.Required("sdp"): vol.All(str, vol.Length(min=1, max=talk_api.MAX_SDP)),
     }
 )
 @websocket_api.async_response
 async def ws_talk_open(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Open the assistant's avatar for the page, and name the pipeline to talk through.
-
-    The talk is closed when the page says so or when its connection ends.
-    """
-    entry = hass.config_entries.async_get_entry(msg["entry_id"])
-    user_id = connection.user.id
-    try:
-        if entry is None or entry.domain != DOMAIN:
-            raise talk.TalkRefused("talk_no_router")
-        pipeline = talk.pipeline_for(hass, entry)
-        if pipeline is None:
-            raise talk.TalkRefused("talk_no_pipeline")
-        answer = await talk.async_open(hass, entry, user_id, msg["sdp"])
-    except talk.TalkRefused as refused:
-        connection.send_result(msg["id"], _refused(await _error_text(hass, refused.key)))
-        return
-
-    @callback
-    def gone() -> None:
-        talk.close(hass, msg["entry_id"], user_id)
-
-    connection.subscriptions[msg["id"]] = gone
-    connection.send_result(
-        msg["id"],
-        {
-            "ok": True,
-            "sdp": answer,
-            "pipeline": pipeline,
-            "photo": photos.photo_state(hass, entry.options).as_dict(),
-        },
-    )
-
-
-# A photo for the avatar to be asked about (photo.py). Base64 is a third longer than the
-# picture it holds.
-MAX_PHOTO_TEXT = photos.MAX_PHOTO_BYTES * 4 // 3 + 8
+    """Open the assistant's avatar for the page, and name the pipeline to talk through."""
+    await talk_api.async_open(hass, connection, msg, _entry(hass, msg["entry_id"]))
 
 
 @websocket_api.require_admin
@@ -798,41 +757,15 @@ MAX_PHOTO_TEXT = photos.MAX_PHOTO_BYTES * 4 // 3 + 8
     {
         vol.Required("type"): f"{PREFIX}/talk/photo",
         vol.Required("entry_id"): str,
-        vol.Required("data"): vol.All(str, vol.Length(min=1, max=MAX_PHOTO_TEXT)),
+        vol.Required("data"): vol.All(str, vol.Length(min=1, max=talk_api.MAX_PHOTO_TEXT)),
     }
 )
 @websocket_api.async_response
 async def ws_talk_photo(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Keep a photo for the next turn of the page's talk with this assistant.
-
-    Refused, with the reason, when it is no picture, when photos cannot be looked at for
-    this assistant, or when this user has no talk open with it.
-    """
-    entry = _entry(hass, msg["entry_id"])
-    try:
-        if entry is None:
-            raise talk.TalkRefused("talk_no_router")
-        state = photos.photo_state(hass, entry.options)
-        if state.reason is not None:
-            raise talk.TalkRefused(state.reason)
-        try:
-            data = base64.b64decode(msg["data"], validate=True)
-        except (binascii.Error, ValueError) as err:
-            raise talk.TalkRefused("photo_not_a_picture") from err
-        kind = photos.image_type(data)
-        if kind is None:
-            raise talk.TalkRefused("photo_not_a_picture")
-        if len(data) > photos.MAX_PHOTO_BYTES:
-            raise talk.TalkRefused("photo_too_large")
-        talk.set_photo(
-            hass, entry.entry_id, connection.user.id, photos.Photo(data, kind, time.monotonic())
-        )
-    except talk.TalkRefused as refused:
-        connection.send_result(msg["id"], _refused(await _error_text(hass, refused.key)))
-        return
-    connection.send_result(msg["id"], {"ok": True})
+    """Keep a photo for the next turn of the page's talk with this assistant."""
+    await talk_api.async_keep_photo(hass, connection, msg, _entry(hass, msg["entry_id"]))
 
 
 @websocket_api.require_admin
