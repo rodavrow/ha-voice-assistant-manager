@@ -1629,7 +1629,7 @@ class VoicePersonaRouterPanel extends HTMLElement {
       h(
         "span",
         { class: "sub" },
-        `Set this to the --max_session your LiveTalking server was started with (4 when it was not given). Each display that shows an avatar holds one session, a talk on a phone takes one and a chat on a cast device takes two. Too low, and a talk or a chat is refused while the server has room. Too high, and the server refuses it instead. This applies to all assistants; it saves by itself.`
+        `Set this to the --max_session your LiveTalking server was started with (5 when it was not given; this page starts at 4). Each display that shows an avatar holds one session, a talk on a phone takes one and a chat on a cast device takes two. Too low, and a talk or a chat is refused while the server has room. Too high, and the server refuses it instead. This applies to all assistants; it saves by itself.`
       )
     );
   }

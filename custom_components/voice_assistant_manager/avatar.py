@@ -44,8 +44,9 @@ MAX_CLIP_BYTES = 10 * 1024 * 1024
 # LiveTalking's answers are a few hundred bytes; an SDP answer is a few kilobytes.
 MAX_REPLY_BYTES = 256 * 1024
 # LiveTalking makes a session per viewer, and refuses one past its --max_session, which is
-# 4 unless the server was started with another. Satellites' own sessions count toward it
-# too. The page keeps what the server was set to (max_sessions).
+# 5 unless the server was started with another. Satellites' own sessions count toward it
+# too. This stays at the 4 it always was; the page keeps what the server was set to
+# (max_sessions).
 DEFAULT_MAX_SESSIONS = 4
 # The most the page takes: far more than one server renders, and it bounds every loop.
 SESSIONS_AT_MOST = 64

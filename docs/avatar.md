@@ -43,7 +43,7 @@ To change anything later, press **Change** next to the avatar in the **Avatar** 
 
 ### How many sessions the server allows
 
-LiveTalking makes one session for each viewer and refuses one past its `--max_session`, which is 4 unless the server was started with another number. Voice Assistant Manager does not ask the server what it takes. It counts the sessions itself and goes by **Sessions the avatar server allows**, at the bottom of the **Avatar** card on the Voice Manager page. That number starts at 4, is the same for every assistant and saves by itself.
+LiveTalking makes one session for each viewer and refuses one past its `--max_session`, which is 5 unless the server was started with another number. Voice Assistant Manager does not ask the server what it takes. It counts the sessions itself and goes by **Sessions the avatar server allows**, at the bottom of the **Avatar** card on the Voice Manager page. That number starts at 4, one under the server's own, is the same for every assistant and saves by itself.
 
 Set it to the `--max_session` of your server. What counts toward it:
 
