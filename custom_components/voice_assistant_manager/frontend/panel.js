@@ -234,6 +234,9 @@ details.list > div { padding: 10px 0 0 20px; }
 .cal .zoom input { width: 100%; min-width: 0; }
 .cal .zoom .zoom-value { text-align: right; font-variant-numeric: tabular-nums; }
 .cal .zoom .sub { grid-column: 1 / -1; }
+.cal.sessions { display: grid; grid-template-columns: minmax(0, 1fr) 7ch; align-items: center; gap: 4px 12px; }
+.cal.sessions input { width: 100%; min-width: 0; }
+.cal.sessions .sub { grid-column: 1 / -1; }
 .cal .title { font-weight: 500; overflow-wrap: anywhere; }
 .cal .sub { color: var(--vpr-muted); font-size: 13.5px; }
 .editor h3 { margin-bottom: 16px; }
@@ -1600,8 +1603,53 @@ class VoicePersonaRouterPanel extends HTMLElement {
               },
               "Add an avatar"
             )
-          )
+          ),
+      this._avatarSessions()
     );
+  }
+
+  /**
+   * How many sessions the LiveTalking server takes at once. Saved when the number is
+   * changed, by itself: it is kept with the page and is the same for every assistant.
+   */
+  _avatarSessions() {
+    const most = this._data.avatar_sessions_at_most || 64;
+    return h(
+      "label",
+      { class: "cal sessions" },
+      h("span", { class: "title" }, "Sessions the avatar server allows"),
+      h("input", {
+        type: "number",
+        min: "1",
+        max: String(most),
+        step: "1",
+        value: String(this._data.avatar_sessions || 4),
+        onchange: (ev) => this._saveAvatarSessions(ev.target.value, most),
+      }),
+      h(
+        "span",
+        { class: "sub" },
+        `Set this to the --max_session your LiveTalking server was started with (4 when it was not given). Each display that shows an avatar holds one session, a talk on a phone takes one and a chat on a cast device takes two. Too low, and a talk or a chat is refused while the server has room. Too high, and the server refuses it instead. This applies to all assistants; it saves by itself.`
+      )
+    );
+  }
+
+  async _saveAvatarSessions(typed, most) {
+    const sessions = Number(typed);
+    if (typed === "" || !Number.isInteger(sessions) || sessions < 1 || sessions > most) {
+      this._toast(`Type a whole number from 1 to ${most}.`);
+      this._render();
+      return;
+    }
+    try {
+      this._data.avatar_sessions = (
+        await this._call("set_avatar_sessions", { sessions })
+      ).avatar_sessions;
+      this._toast(`The avatar server allows ${sessions} sessions`);
+    } catch (err) {
+      this._toast(reason(err) || "The number of sessions could not be saved.");
+    }
+    this._render();
   }
 
   /** Talk to this assistant's avatar on this page, when it has one that is on (talk.js). */

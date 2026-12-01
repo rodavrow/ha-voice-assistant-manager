@@ -7,6 +7,12 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 
 ### Added
 
+- **Sessions the avatar server allows.** The number of LiveTalking sessions Voice
+  Assistant Manager counts on was fixed at 4, so a server started with a higher
+  `--max_session` was still treated as full at 4: with three displays connected, a second
+  talk and every chat on a cast device were refused. It is now a setting at the bottom of
+  the **Avatar** card on the Voice Manager page, from 1 to 64, the same for every
+  assistant. It starts at 4, so nothing changes until you raise it.
 - **Talk to the avatar from My assistant.** Person 1 and Person 2 of an assistant, who
   need not be administrators, get a **Talk to the avatar** section on their My assistant
   page: a **Talk** button for each assistant they are a person of, with photos where those

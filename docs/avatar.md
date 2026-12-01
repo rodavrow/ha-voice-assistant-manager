@@ -41,6 +41,18 @@ Then open **Settings > Voice assistants**, open the assistant's pipeline, set **
 
 To change anything later, press **Change** next to the avatar in the **Avatar** card (or **Reconfigure** on the avatar under the assistant's entry). **Remove** there removes the avatar and its entity. A new engine, address or switch applies to the next thing the assistant says, without a restart.
 
+### How many sessions the server allows
+
+LiveTalking makes one session for each viewer and refuses one past its `--max_session`, which is 4 unless the server was started with another number. Voice Assistant Manager does not ask the server what it takes. It counts the sessions itself and goes by **Sessions the avatar server allows**, at the bottom of the **Avatar** card on the Voice Manager page. That number starts at 4, is the same for every assistant and saves by itself.
+
+Set it to the `--max_session` of your server. What counts toward it:
+
+- each display that shows an avatar holds one session, for as long as it is connected
+- a talk on a phone or in a browser takes one
+- a chat shown on a cast device or on the page takes two
+
+Set too low, a talk or a chat is refused ("The avatar server has no room…") while the server still has room. Set too high, the server refuses the extra session itself and the talk or the chat falls back as it does for any refusal. Raising the number does not make the server take more: for that, start LiveTalking with a higher `--max_session`, which needs the graphics memory to render that many faces.
+
 ### Switching engines
 
 1. Change the avatar and choose the other engine.
@@ -78,7 +90,7 @@ LiveTalking's picture stutters for a moment on every session it is running whene
 
 - **Only the chat's satellite, only its assistants.** Other satellites, and wake words that use an assistant not in the chat, are not touched.
 - **Your setting is not changed.** For the length of the chat, the satellite's **Avatar connection** select reads **Always connected**; the setting under **Assistant > Advanced** stays as you chose it, and the select is set back to it after the chat. If you change the setting during a chat, the new one is what the select gets.
-- **It never holds up a chat.** An avatar that does not connect in time or is refused, a satellite that is away, or LiveTalking having no room (4 sessions, satellites' own included) is logged, and that assistant connects when woken, as outside a chat.
+- **It never holds up a chat.** An avatar that does not connect in time or is refused, a satellite that is away, or LiveTalking having no room (see [How many sessions the server allows](#how-many-sessions-the-server-allows); satellites' own count too) is logged, and that assistant connects when woken, as outside a chat.
 - **It cannot stay on.** A satellite away when the chat ends is set back when it returns (up to 30 seconds), and otherwise by the next minute's check. The hold also ends by itself five minutes after the chat's time limit, and a restart of Home Assistant ends it at once.
 - Firmware without the `avatar_state_N` sensor is connected the same way, but the chat does not wait for it.
 

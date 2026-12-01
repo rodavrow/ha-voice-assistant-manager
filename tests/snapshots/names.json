@@ -53,6 +53,7 @@
     "voice_assistant_manager/panel/save_memory",
     "voice_assistant_manager/panel/save_settings",
     "voice_assistant_manager/panel/set_announcement_look",
+    "voice_assistant_manager/panel/set_avatar_sessions",
     "voice_assistant_manager/panel/set_sidebar",
     "voice_assistant_manager/panel/talk/close",
     "voice_assistant_manager/panel/talk/open",

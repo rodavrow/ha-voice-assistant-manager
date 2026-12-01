@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 from homeassistant.core import HomeAssistant, callback
 
-from custom_components.voice_assistant_manager import stage
+from custom_components.voice_assistant_manager import avatar, stage
 from custom_components.voice_assistant_manager.chat_show import ChatLimits, ChatRefused
 
 from .test_avatar_tts import add_avatar, engines, sent, set_avatar  # noqa: F401 - fixtures
@@ -150,7 +150,7 @@ async def test_refused_when_an_assistant_has_no_avatar(hass, show, page):
 
 
 async def test_refused_when_livetalking_has_no_room(hass, show, page):
-    taken = frozenset(f"s{n}" for n in range(stage.MAX_SESSIONS - 1))
+    taken = frozenset(f"s{n}" for n in range(avatar.DEFAULT_MAX_SESSIONS - 1))
     with (
         patch.object(stage, "present_device_sessions", return_value=taken),
         pytest.raises(ChatRefused) as refused,

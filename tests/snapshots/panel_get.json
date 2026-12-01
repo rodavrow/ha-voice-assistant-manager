@@ -1,5 +1,7 @@
 {
   "announcement_look": true,
+  "avatar_sessions": 4,
+  "avatar_sessions_at_most": 64,
   "routers": [
     {
       "assistant": "kitchen",
@@ -197,7 +199,7 @@
     "error.chat_no_writer": "Both assistants need an announcement agent without tools before they can chat. Choose one under Reminders in each assistant's settings.",
     "error.chat_page_gone": "The page showing the chat was closed or lost its connection, so the chat ended.",
     "error.chat_page_no_avatar": "A chat on this device shows the avatars, so both assistants need an avatar that is switched on. Switch one on in each assistant's settings, or choose another speaker.",
-    "error.chat_page_no_room": "The avatar server has no room for two more avatars right now. Wait until a display is done, or choose another speaker.",
+    "error.chat_page_no_room": "The avatar server has no room for two more avatars right now. Wait until a display is done, or choose another speaker. If the server takes more than Voice Assistant Manager counts on, raise \"Sessions the avatar server allows\" under Avatar on the Voice Manager page.",
     "error.chat_page_not_connected": "This page could not connect to the avatars, so the chat was not started. Check that this device can reach the avatar server and try again.",
     "error.chat_running": "A chat is already running. Stop it first.",
     "error.chat_same_assistant": "Choose two different assistants for the chat.",
@@ -267,7 +269,7 @@
     "error.talk_livetalking": "The avatar server did not open the avatar. Check that it is running and that its address under Avatar is right.",
     "error.talk_no_avatar": "This assistant has no avatar that is switched on. Switch one on under Avatar first.",
     "error.talk_no_pipeline": "No voice pipeline can be used for talking to this assistant. It needs a voice assistant under Settings > Voice assistants with speech-to-text, this assistant as its conversation agent and this assistant's avatar voice as its text-to-speech.",
-    "error.talk_no_room": "The avatar server has no room for one more avatar right now. Wait until a display or a chat is done.",
+    "error.talk_no_room": "The avatar server has no room for one more avatar right now. Wait until a display or a chat is done. If the server takes more than Voice Assistant Manager counts on, an administrator can raise \"Sessions the avatar server allows\" under Avatar on the Voice Manager page.",
     "error.talk_no_router": "That assistant is not available. Reload the page and try again.",
     "error.too_many_facts": "A list may hold 200 facts at most. Remove some facts and try again.",
     "guide.and": "and",

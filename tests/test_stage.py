@@ -18,7 +18,7 @@ from homeassistant.components.media_player import MediaPlayerEntityFeature
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.voice_assistant_manager import avatar, stage
+from custom_components.voice_assistant_manager import avatar, panel, stage
 from custom_components.voice_assistant_manager.avatar import stage_sessions
 from custom_components.voice_assistant_manager.chat_show import ChatLimits
 
@@ -278,7 +278,7 @@ async def test_an_assistant_without_an_avatar_plays_the_lines(hass, show, cast):
 
 
 async def test_no_room_on_livetalking_plays_the_lines(hass, show, cast, caplog):
-    taken = frozenset(f"s{n}" for n in range(stage.MAX_SESSIONS - 1))
+    taken = frozenset(f"s{n}" for n in range(avatar.DEFAULT_MAX_SESSIONS - 1))
     with patch.object(stage, "present_device_sessions", return_value=taken):
         await chat_on_tv(hass, show)
 
@@ -286,12 +286,22 @@ async def test_no_room_on_livetalking_plays_the_lines(hass, show, cast, caplog):
     assert any("room" in r.getMessage() for r in caplog.records)
 
 
+async def test_a_server_set_to_take_more_sessions_shows_the_chat(hass, show, cast):
+    await panel.async_set_avatar_sessions(hass, 8)
+    taken = frozenset(f"s{n}" for n in range(avatar.DEFAULT_MAX_SESSIONS - 1))
+
+    with patch.object(stage, "present_device_sessions", return_value=taken):
+        await chat_on_tv(hass, show)
+
+    assert len(cast.device.shown) == 1
+
+
 async def test_regression_a_stage_that_is_not_shown_is_a_warning_with_the_reason(
     hass, show, cast, caplog
 ):
     """Seen in the house: with the displays holding three of LiveTalking's four sessions, a
     chat on the TV played as sound without the avatars, and nothing in the log said why."""
-    taken = frozenset(f"s{n}" for n in range(stage.MAX_SESSIONS - 1))
+    taken = frozenset(f"s{n}" for n in range(avatar.DEFAULT_MAX_SESSIONS - 1))
     with patch.object(stage, "present_device_sessions", return_value=taken):
         await chat_on_tv(hass, show)
 

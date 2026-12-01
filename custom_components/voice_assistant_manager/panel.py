@@ -19,6 +19,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
 
 from . import announcement_look, data_keys
+from .avatar import DEFAULT_MAX_SESSIONS, is_max_sessions
 from .chat_text import ChatLimits
 from .const import DOMAIN
 from .stage import SCRIPT_URL as STAGE_SCRIPT_URL
@@ -83,6 +84,8 @@ class PanelState:
     talk_zoom: dict[str, int] = field(default_factory=dict)
     # The zoom a person chose for themselves on My assistant: entry id -> user id -> percent.
     my_talk_zoom: dict[str, dict[str, int]] = field(default_factory=dict)
+    # How many sessions the LiveTalking server takes at once (its --max_session).
+    avatar_sessions: int = DEFAULT_MAX_SESSIONS
 
 
 def _register(hass: HomeAssistant, state: PanelState, *, update: bool) -> None:
@@ -238,6 +241,13 @@ def stored_my_talk_zoom(stored: Any) -> dict[str, dict[str, int]]:
     return found
 
 
+def stored_avatar_sessions(stored: Any) -> int:
+    """How many sessions LiveTalking takes, from the store; the usual number for anything
+    that cannot be one."""
+    saved = stored.get("avatar_sessions") if isinstance(stored, dict) else None
+    return saved if is_max_sessions(saved) else DEFAULT_MAX_SESSIONS
+
+
 def _data(state: PanelState) -> dict[str, Any]:
     data: dict[str, Any] = {"sidebar": state.sidebar, "guide": state.guide}
     if state.speaker_overrides:
@@ -252,6 +262,8 @@ def _data(state: PanelState) -> dict[str, Any]:
         data["talk_zoom"] = state.talk_zoom
     if state.my_talk_zoom:
         data["my_talk_zoom"] = state.my_talk_zoom
+    if state.avatar_sessions != DEFAULT_MAX_SESSIONS:
+        data["avatar_sessions"] = state.avatar_sessions
     return data
 
 
@@ -387,6 +399,7 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
         stage_url=f"{STAGE_SCRIPT_URL}?v={integration.version}",
         talk_zoom=stored_talk_zoom(stored),
         my_talk_zoom=stored_my_talk_zoom(stored),
+        avatar_sessions=stored_avatar_sessions(stored),
     )
     announcement_look.set_enabled(hass, state.announcement_look)
     data_keys.domain_data(hass)[data_keys.PANEL] = state
@@ -401,6 +414,19 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
     )
     _register(hass, state, update=False)
     _register_mine(hass, f"{MINE_SCRIPT_URL}?v={integration.version}")
+
+
+async def async_set_avatar_sessions(hass: HomeAssistant, sessions: int) -> int:
+    """Remember how many sessions the LiveTalking server takes at once, for every assistant.
+
+    Kept with the page, so saving it reloads no assistant and ends no talk.
+    """
+    if not is_max_sessions(sessions):
+        raise ValueError(f"not a number of sessions: {sessions!r}")
+    state = panel_state(hass)
+    state.avatar_sessions = sessions
+    await state.store.async_save(_data(state))
+    return sessions
 
 
 async def async_set_chat_stage(hass: HomeAssistant, settings: StageSettings) -> None:

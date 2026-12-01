@@ -13,7 +13,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
-from custom_components.voice_assistant_manager import avatar_chat, avatar_devices
+from custom_components.voice_assistant_manager import avatar, avatar_chat, avatar_devices, panel
 from custom_components.voice_assistant_manager.avatar_devices import CONNECTION_OPTIONS
 from custom_components.voice_assistant_manager.chat_show import ChatLimits
 
@@ -313,7 +313,7 @@ async def test_no_session_is_opened_past_the_server_limit(
     hass, engines, sent, device, screen, caplog
 ):
     jeeves, ada = await two_assistants(hass)
-    taken = frozenset(f"s{n}" for n in range(avatar_chat.MAX_SESSIONS - 1))
+    taken = frozenset(f"s{n}" for n in range(avatar.DEFAULT_MAX_SESSIONS - 1))
     held: list[str] = []
     with (
         slots(jeeves, ada),
@@ -326,6 +326,24 @@ async def test_no_session_is_opened_past_the_server_limit(
 
     assert device.calls == [f"select_option {select(1)} {ALWAYS}"]
     assert any("slot 2" in r.message and "sessions" in r.message for r in caplog.records)
+
+
+async def test_a_server_set_to_take_more_sessions_connects_both(
+    hass, engines, sent, device, screen
+):
+    jeeves, ada = await two_assistants(hass)
+    await panel.async_set_avatar_sessions(hass, 8)
+    taken = frozenset(f"s{n}" for n in range(avatar.DEFAULT_MAX_SESSIONS - 1))
+    held: list[str] = []
+    with slots(jeeves, ada), patch.object(avatar_chat, "device_sessions", return_value=taken):
+        await reconcile(hass)
+        device.calls.clear()
+        await hold(hass, (jeeves.entry_id, ada.entry_id), held)
+
+    assert device.calls == [
+        f"select_option {select(1)} {ALWAYS}",
+        f"select_option {select(2)} {ALWAYS}",
+    ]
 
 
 async def test_a_satellite_whose_select_is_away_is_skipped(hass, engines, sent, device, screen):
