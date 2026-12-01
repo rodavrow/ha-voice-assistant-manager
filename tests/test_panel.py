@@ -18,6 +18,7 @@ from custom_components.voice_assistant_manager import announcement_look
 from custom_components.voice_assistant_manager.calendar_watch import get_watcher
 from custom_components.voice_assistant_manager.const import DOMAIN
 from custom_components.voice_assistant_manager.memory import async_get_memory, entry_key, global_key
+from custom_components.voice_assistant_manager.avatar import max_sessions
 from custom_components.voice_assistant_manager.panel import PANEL_URL
 
 from .router_helpers import (
@@ -246,6 +247,75 @@ async def test_switching_it_back_on_leaves_nothing_in_the_store(hass, page, hass
     assert announcement_look.is_enabled(hass) is True
 
 
+# How many sessions the LiveTalking server takes.
+
+
+async def test_the_avatar_server_allows_four_sessions_until_set(hass, page):
+    await add_router(hass)
+
+    answer = await page.ok("get")
+
+    assert answer["avatar_sessions"] == 4
+    assert answer["avatar_sessions_at_most"] == 64
+    assert max_sessions(hass) == 4
+
+
+async def test_setting_the_sessions_the_avatar_server_allows(hass, page, hass_storage):
+    await add_router(hass)
+
+    result = await page.ok("set_avatar_sessions", sessions=8)
+
+    assert result == {"avatar_sessions": 8}
+    assert (await page.ok("get"))["avatar_sessions"] == 8
+    assert max_sessions(hass) == 8
+    assert hass_storage[f"{DOMAIN}.panel"]["data"]["avatar_sessions"] == 8
+
+
+async def test_the_sessions_set_are_kept_after_a_restart(hass, hass_storage):
+    hass_storage[f"{DOMAIN}.panel"] = {"version": 1, "data": {"avatar_sessions": 8}}
+
+    await add_router(hass)
+
+    assert max_sessions(hass) == 8
+
+
+@pytest.mark.parametrize("stored", [0, -1, 65, 4.5, "8", True, None, [8]])
+async def test_stored_sessions_that_cannot_be_right_count_as_four(hass, hass_storage, stored):
+    hass_storage[f"{DOMAIN}.panel"] = {"version": 1, "data": {"avatar_sessions": stored}}
+
+    await add_router(hass)
+
+    assert max_sessions(hass) == 4
+
+
+async def test_sessions_set_back_to_four_leave_nothing_in_the_store(hass, page, hass_storage):
+    await add_router(hass)
+    await page.ok("set_avatar_sessions", sessions=8)
+
+    await page.ok("set_avatar_sessions", sessions=4)
+
+    assert "avatar_sessions" not in hass_storage[f"{DOMAIN}.panel"]["data"]
+
+
+@pytest.mark.parametrize("sessions", [0, -1, 65, 4.5, "8", True, None])
+async def test_a_number_of_sessions_that_cannot_be_right_is_refused(hass, page, sessions):
+    await add_router(hass)
+
+    answer = await page.call("set_avatar_sessions", sessions=sessions)
+
+    assert answer["success"] is False
+    assert max_sessions(hass) == 4
+
+
+@pytest.mark.parametrize("sessions", [1, 64])
+async def test_the_lowest_and_highest_number_of_sessions_are_taken(hass, page, sessions):
+    await add_router(hass)
+
+    await page.ok("set_avatar_sessions", sessions=sessions)
+
+    assert max_sessions(hass) == sessions
+
+
 # Who may use it.
 
 
@@ -255,6 +325,7 @@ async def test_switching_it_back_on_leaves_nothing_in_the_store(hass, page, hass
         ("get", {}),
         ("set_sidebar", {"show": False}),
         ("set_announcement_look", {"on": False}),
+        ("set_avatar_sessions", {"sessions": 8}),
         ("save_settings", {"entry_id": "x", "settings": {}}),
         ("save_calendar", {"entry_id": "x", "row": {}}),
         ("save_memory", {"entry_id": "x", "key": "k", "shown": [], "lines": []}),

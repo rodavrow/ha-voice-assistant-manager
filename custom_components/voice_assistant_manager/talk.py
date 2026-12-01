@@ -30,10 +30,10 @@ from . import photo as photos
 from .avatar import (
     CONF_AVATAR_ID,
     CONF_URL,
-    MAX_SESSIONS,
     LiveTalkingClient,
     LiveTalkingError,
     enabled_avatar,
+    max_sessions,
     normalize_url,
     present_device_sessions,
     stage_sessions,
@@ -91,7 +91,7 @@ async def async_open(hass: HomeAssistant, entry: ConfigEntry, user_id: str, sdp:
         raise TalkRefused("talk_busy")
     others = sessions(hass) - ({current.session} if current else set())
     taken = len(present_device_sessions(hass)) + len(stage_sessions(hass)) + len(others)
-    if taken >= MAX_SESSIONS:
+    if taken >= max_sessions(hass):
         raise TalkRefused("talk_no_room")
     client = LiveTalkingClient(async_get_clientsession(hass), url)
     try:

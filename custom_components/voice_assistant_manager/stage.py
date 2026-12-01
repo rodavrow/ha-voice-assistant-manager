@@ -44,11 +44,11 @@ from . import data_keys
 from .avatar import (
     CONF_AVATAR_ID,
     CONF_URL,
-    MAX_SESSIONS,
     STAGE_DATA,
     LiveTalkingClient,
     LiveTalkingError,
     enabled_avatar,
+    max_sessions,
     normalize_url,
     present_device_sessions,
     talk_sessions,
@@ -267,7 +267,7 @@ def _room(hass: HomeAssistant) -> int:
     """How many sessions LiveTalking has free, going by the displays that are there now:
     one that was unplugged holds nothing on LiveTalking. Someone talking to an avatar on
     the Voice Manager page holds one too."""
-    return MAX_SESSIONS - len(present_device_sessions(hass)) - len(talk_sessions(hass))
+    return max_sessions(hass) - len(present_device_sessions(hass)) - len(talk_sessions(hass))
 
 
 def page_refusal(hass: HomeAssistant, speaker: str, entries: Iterable[ConfigEntry]) -> str:
@@ -311,7 +311,7 @@ def _refusal(hass: HomeAssistant, speaker: str, actors: list[Actor | None]) -> s
         return f"the stage is not set up ({problem}); set it up under Chat show"
     room = _room(hass)
     if room < len(actors):
-        return f"LiveTalking has room for {MAX_SESSIONS} sessions and {room} are free"
+        return f"LiveTalking has room for {max_sessions(hass)} sessions and {room} are free"
     return ""
 
 

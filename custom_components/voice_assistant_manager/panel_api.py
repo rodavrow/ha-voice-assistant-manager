@@ -28,7 +28,14 @@ from homeassistant.helpers.translation import async_get_translations
 from . import photo as photos
 from . import stage, talk, talk_api
 from .announce import writer_agent
-from .avatar import CONF_AVATAR_ID, CONF_ENABLED, CONF_ENGINE, CONF_URL
+from .avatar import (
+    CONF_AVATAR_ID,
+    CONF_ENABLED,
+    CONF_ENGINE,
+    CONF_URL,
+    SESSIONS_AT_MOST,
+    is_max_sessions,
+)
 from .avatar import SUBENTRY_TYPE as AVATAR
 from .avatar_flow import validate_avatar
 from .calendar_watch import calendar_rows, find_watcher
@@ -73,6 +80,7 @@ from .panel import (
     GUIDE_STEPS,
     STARTED,
     async_set_announcement_look,
+    async_set_avatar_sessions,
     async_set_chat_defaults,
     async_set_chat_stage,
     async_set_guide,
@@ -239,6 +247,8 @@ async def ws_get(
         {
             "sidebar": panel_state(hass).sidebar,
             "announcement_look": panel_state(hass).announcement_look,
+            "avatar_sessions": panel_state(hass).avatar_sessions,
+            "avatar_sessions_at_most": SESSIONS_AT_MOST,
             "strings": await _strings(hass),
             "users": [
                 {"id": user_id, "name": name} for user_id, name in await login_users(hass)
@@ -257,6 +267,26 @@ async def ws_set_sidebar(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     connection.send_result(msg["id"], {"sidebar": await async_set_sidebar(hass, msg["show"])})
+
+
+def _sessions(value: Any) -> int:
+    """A number of LiveTalking sessions, for a websocket schema."""
+    if not is_max_sessions(value):
+        raise vol.Invalid(f"expected a whole number from 1 to {SESSIONS_AT_MOST}")
+    return int(value)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{PREFIX}/set_avatar_sessions", vol.Required("sessions"): _sessions}
+)
+@websocket_api.async_response
+async def ws_set_avatar_sessions(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Save how many sessions the LiveTalking server takes at once, for every assistant."""
+    sessions = await async_set_avatar_sessions(hass, msg["sessions"])
+    connection.send_result(msg["id"], {"avatar_sessions": sessions})
 
 
 @websocket_api.require_admin
@@ -1388,6 +1418,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_get,
         ws_set_sidebar,
         ws_set_announcement_look,
+        ws_set_avatar_sessions,
         ws_save_settings,
         ws_voices,
         ws_save_calendar,

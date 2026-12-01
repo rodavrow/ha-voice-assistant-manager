@@ -15,7 +15,7 @@ import json
 import logging
 import wave
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TypeGuard
 from urllib.parse import urlsplit
 
 import aiohttp
@@ -43,9 +43,12 @@ CONF_AVATAR_ID = "avatar_id"
 MAX_CLIP_BYTES = 10 * 1024 * 1024
 # LiveTalking's answers are a few hundred bytes; an SDP answer is a few kilobytes.
 MAX_REPLY_BYTES = 256 * 1024
-# LiveTalking makes a session per viewer, and refuses one past its --max_session (4 on the
-# household server). Satellites' own sessions count toward it too.
-MAX_SESSIONS = 4
+# LiveTalking makes a session per viewer, and refuses one past its --max_session, which is
+# 4 unless the server was started with another. Satellites' own sessions count toward it
+# too. The page keeps what the server was set to (max_sessions).
+DEFAULT_MAX_SESSIONS = 4
+# The most the page takes: far more than one server renders, and it bounds every loop.
+SESSIONS_AT_MOST = 64
 CONNECT_TIMEOUT = 2.0
 TOTAL_TIMEOUT = 10.0
 
@@ -66,6 +69,18 @@ def esphome_entity(unique_id: str | None) -> tuple[str, str] | None:
     if len(parts) != 4 or not parts[2] or not parts[3]:
         return None
     return parts[2], parts[3]
+
+
+def is_max_sessions(value: object) -> TypeGuard[int]:
+    """Whether the value can be saved as the number of sessions LiveTalking takes."""
+    return type(value) is int and 1 <= value <= SESSIONS_AT_MOST
+
+
+def max_sessions(hass: HomeAssistant) -> int:
+    """How many sessions LiveTalking takes at once, as set on the Voice Manager page."""
+    panel = hass.data.get(DOMAIN, {}).get(data_keys.PANEL)
+    saved = getattr(panel, "avatar_sessions", None)
+    return saved if is_max_sessions(saved) else DEFAULT_MAX_SESSIONS
 
 
 def stage_sessions(hass: HomeAssistant) -> frozenset[str]:
@@ -281,13 +296,14 @@ class LiveTalkingClient:
         audio: bytes,
         skip: frozenset[str] = frozenset(),
         avatar_id: str = "",
+        at_most: int = DEFAULT_MAX_SESSIONS,
     ) -> int:
         """Stop what each viewer's avatar says and play the clip. Returns the viewer count.
 
         Sessions in `skip` are left alone, and with an `avatar_id` so are sessions showing
-        another avatar (see choose_viewers).
+        another avatar (see choose_viewers). No more than `at_most` sessions get the clip.
         """
-        session_ids = choose_viewers(await self._async_sessions(), skip, avatar_id)
+        session_ids = choose_viewers(await self._async_sessions(), skip, avatar_id, at_most)
         for session_id in session_ids:
             await self._async_post("/interrupt_talk", json={"sessionid": session_id})
             form = aiohttp.FormData()
@@ -376,9 +392,12 @@ async def _async_json(response: aiohttp.ClientResponse, what: str) -> Any:
 
 
 def choose_viewers(
-    sessions: list[tuple[str, str]], skip: frozenset[str], avatar_id: str
+    sessions: list[tuple[str, str]],
+    skip: frozenset[str],
+    avatar_id: str,
+    at_most: int = DEFAULT_MAX_SESSIONS,
 ) -> list[str]:
-    """The sessions a copy goes to, at most MAX_SESSIONS; each skipped one is logged.
+    """The sessions a copy goes to, `at_most` of them; each skipped one is logged.
 
     A session in `skip` belongs to a satellite in avatar mode, which sends its own speech
     to it. With an `avatar_id`, a session showing another avatar never gets the copy, so
@@ -394,9 +413,9 @@ def choose_viewers(
                 "Avatar copy: session %s skipped, it shows avatar %s, not %s",
                 session_id, shows or "(default)", avatar_id,
             )
-        elif len(chosen) >= MAX_SESSIONS:
+        elif len(chosen) >= at_most:
             _LOGGER.debug(
-                "Avatar copy: session %s skipped, %d sessions at most", session_id, MAX_SESSIONS
+                "Avatar copy: session %s skipped, %d sessions at most", session_id, at_most
             )
         else:
             _LOGGER.debug("Avatar copy: session %s gets the clip", session_id)
@@ -474,7 +493,7 @@ class AvatarSender:
             try:
                 async with asyncio.timeout(TOTAL_TIMEOUT):
                     played = await client.async_play(
-                        *clip, own_sessions(self._hass), avatar_id,
+                        *clip, own_sessions(self._hass), avatar_id, max_sessions(self._hass),
                     )
             except (aiohttp.ClientError, TimeoutError, LiveTalkingError) as err:
                 self._log_failure(err)

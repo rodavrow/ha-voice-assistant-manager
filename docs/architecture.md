@@ -365,7 +365,7 @@ The interface in full. A renderer other than LiveTalking has to answer these the
 
 Other things the integration relies on:
 
-- **Sessions.** A session starts with an offer and ends when its viewer disconnects. The integration never closes one. It assumes room for 4 at a time.
+- **Sessions.** A session starts with an offer and ends when its viewer disconnects. The integration never closes one. It counts them against the number set as **Sessions the avatar server allows** on the Voice Manager page, 4 unless changed: see [How many sessions the server allows](avatar.md#how-many-sessions-the-server-allows).
 - **Media goes direct.** Only the offer and the answer pass through Home Assistant. Video and sound flow straight from the renderer to the viewing device, so that device must be able to reach the renderer on your network.
 - **Emotions.** The emotion set with `/set_emotion` applies to the next speech of that avatar id. The renderer needs its own animation per emotion, or it shows neutral.
 - **Home Assistant needs ffmpeg** for streaming (level 3), to decode the engine's audio to PCM.

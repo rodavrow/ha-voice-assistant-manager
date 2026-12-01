@@ -6,13 +6,15 @@ import asyncio
 import io
 import logging
 import wave
+from types import SimpleNamespace
 
 import aiohttp
 import pytest
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from custom_components.voice_assistant_manager import avatar
+from custom_components.voice_assistant_manager import avatar, data_keys
+from custom_components.voice_assistant_manager.const import DOMAIN
 
 BASE = "http://livetalking.local:8010"
 SESSIONS = f"{BASE}/api/admin/sessions"
@@ -137,13 +139,23 @@ async def test_play_with_no_sessions_sends_nothing(hass, aioclient_mock):
 
 
 async def test_play_sends_to_at_most_max_sessions(hass, aioclient_mock):
-    ids = [f"s{n}" for n in range(avatar.MAX_SESSIONS + 3)]
+    ids = [f"s{n}" for n in range(avatar.DEFAULT_MAX_SESSIONS + 3)]
     aioclient_mock.get(SESSIONS, json=sessions_reply(*ids))
     aioclient_mock.post(INTERRUPT, json={"code": 0})
     aioclient_mock.post(HUMANAUDIO, json={"code": 0})
     client = avatar.LiveTalkingClient(async_get_clientsession(hass), BASE)
 
-    assert await client.async_play("mp3", MP3) == avatar.MAX_SESSIONS
+    assert await client.async_play("mp3", MP3) == avatar.DEFAULT_MAX_SESSIONS
+
+
+async def test_play_sends_to_as_many_sessions_as_the_server_is_set_to_take(hass, aioclient_mock):
+    ids = [f"s{n}" for n in range(9)]
+    aioclient_mock.get(SESSIONS, json=sessions_reply(*ids))
+    aioclient_mock.post(INTERRUPT, json={"code": 0})
+    aioclient_mock.post(HUMANAUDIO, json={"code": 0})
+    client = avatar.LiveTalkingClient(async_get_clientsession(hass), BASE)
+
+    assert await client.async_play("mp3", MP3, at_most=6) == 6
 
 
 @pytest.mark.parametrize(
@@ -261,12 +273,31 @@ async def test_numeric_session_ids_are_sent_as_text(hass, aioclient_mock):
     assert aioclient_mock.mock_calls[1][2] == {"sessionid": "482913"}
 
 
+@pytest.mark.parametrize(("saved", "limit"), [(None, 4), (8, 8), (0, 4), ("8", 4), (True, 4)])
+async def test_a_copy_goes_to_as_many_sessions_as_the_page_says(hass, monkeypatch, saved, limit):
+    limits: list[int] = []
+
+    async def play(self, extension, audio, skip=frozenset(), avatar_id="", at_most=-1):
+        limits.append(at_most)
+        return 1
+
+    monkeypatch.setattr(avatar.LiveTalkingClient, "async_play", play)
+    if saved is not None:
+        page = SimpleNamespace(avatar_sessions=saved)
+        hass.data.setdefault(DOMAIN, {})[data_keys.PANEL] = page
+
+    await avatar.AvatarSender(hass, "tts.ada_avatar").async_send(BASE, "mp3", MP3, {})
+
+    assert limits == [limit]
+    assert avatar.max_sessions(hass) == limit
+
+
 async def test_clips_reach_livetalking_in_the_order_they_were_made(hass, monkeypatch):
     first_started = asyncio.Event()
     release_first = asyncio.Event()
     played: list[bytes] = []
 
-    async def play(self, extension, audio, skip=frozenset(), avatar_id=""):
+    async def play(self, extension, audio, skip=frozenset(), avatar_id="", at_most=4):
         if audio == MP3:
             first_started.set()
             await release_first.wait()

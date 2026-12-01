@@ -28,7 +28,7 @@ from homeassistant.core import Event, EventStateChangedData, HomeAssistant, call
 from homeassistant.helpers.event import async_track_state_change_event
 
 from . import avatar_devices
-from .avatar import MAX_SESSIONS, device_sessions
+from .avatar import device_sessions, max_sessions
 from .avatar_devices import CONNECTION_OPTIONS, SlotEntities
 from .avatar_hold import async_wait_available
 
@@ -118,7 +118,8 @@ async def _async_hold(
     # A wake word given to an assistant since the last minute check still has avatar mode
     # off, and a select held on such a slot connects nothing.
     await avatar_devices.async_reconcile(hass)
-    room = MAX_SESSIONS - len(device_sessions(hass))
+    limit = max_sessions(hass)
+    room = limit - len(device_sessions(hass))
     waiting: list[tuple[int, str, SlotEntities, bool]] = []
     for slot, title, entities, override in _participants(hass, satellite, routers):
         if _state(hass, entities.state) not in (CONNECTED, CONNECTING):
@@ -126,7 +127,7 @@ async def _async_hold(
                 _LOGGER.warning(
                     "Chat avatars: no room for %s slot %d (%s): LiveTalking takes %d sessions "
                     "and all are in use; it connects when woken",
-                    satellite, slot, title, MAX_SESSIONS,
+                    satellite, slot, title, limit,
                 )
                 continue
             room -= 1

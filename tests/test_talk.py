@@ -111,7 +111,7 @@ async def test_refused_while_someone_else_talks_to_this_assistant(hass, jeeves):
 
 
 async def test_refused_when_livetalking_has_no_room(hass, jeeves):
-    taken = frozenset(f"s{n}" for n in range(avatar.MAX_SESSIONS))
+    taken = frozenset(f"s{n}" for n in range(avatar.DEFAULT_MAX_SESSIONS))
     with (
         patch.object(talk, "present_device_sessions", return_value=taken),
         pytest.raises(talk.TalkRefused) as refused,
@@ -120,6 +120,32 @@ async def test_refused_when_livetalking_has_no_room(hass, jeeves):
 
     assert refused.value.key == "talk_no_room"
     assert jeeves.server.offers == []
+
+
+async def test_regression_a_server_set_to_take_more_sessions_has_room(hass, jeeves):
+    """Seen in the house: LiveTalking was started to take 8 sessions, three displays held
+    one each and another talk was open, and a talk was refused as if the server were full
+    at 4."""
+    await panel.async_set_avatar_sessions(hass, 8)
+    taken = frozenset(f"s{n}" for n in range(avatar.DEFAULT_MAX_SESSIONS))
+
+    with patch.object(talk, "present_device_sessions", return_value=taken):
+        await talk.async_open(hass, jeeves.entry, ALEX, "offer-sdp")
+
+    assert len(jeeves.server.offers) == 1
+
+
+async def test_refused_when_a_server_set_to_take_more_is_full(hass, jeeves):
+    await panel.async_set_avatar_sessions(hass, 8)
+    taken = frozenset(f"s{n}" for n in range(8))
+
+    with (
+        patch.object(talk, "present_device_sessions", return_value=taken),
+        pytest.raises(talk.TalkRefused) as refused,
+    ):
+        await talk.async_open(hass, jeeves.entry, ALEX, "offer-sdp")
+
+    assert refused.value.key == "talk_no_room"
 
 
 async def test_a_talk_takes_room_from_a_chat_on_the_stage(hass, jeeves):
