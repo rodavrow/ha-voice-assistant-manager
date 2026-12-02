@@ -15,6 +15,7 @@ import pytest
 from homeassistant.exceptions import HomeAssistantError
 from sentence_stream import SentenceBoundaryDetector
 
+from custom_components.voice_assistant_manager import incidents
 from custom_components.voice_assistant_manager.emotion import LoneTagFilter, strip_audio_tags
 
 from .router_helpers import add_router
@@ -175,3 +176,15 @@ async def test_an_engine_failing_after_its_first_audio_is_not_warned_about(
         await speak(hass, avatar_id, "Hello.", streamed=True, fmt="wav")
 
     assert not [r for r in caplog.records if NO_AUDIO in r.getMessage()]
+
+
+async def test_a_voice_that_fails_before_any_audio_is_kept_as_an_incident(hass, engines, sent):
+    entry = await add_router(hass)
+    avatar_id = await add_avatar(hass, entry, "tts.local_voice")
+    engines["local"].no_audio = True
+
+    await speak(hass, avatar_id, "Hello.", streamed=True, fmt="wav")
+
+    assert [(i.reason, i.who) for i in incidents.everything(hass, entry.entry_id)] == [
+        (incidents.Reason.VOICE_FAILED, None)
+    ]

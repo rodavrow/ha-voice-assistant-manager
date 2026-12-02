@@ -243,6 +243,7 @@ details.list > div { padding: 10px 0 0 20px; }
 .editor { border: 1px solid var(--vpr-primary); border-radius: var(--vpr-radius); padding: 20px; margin: 4px 0 16px; background: color-mix(in srgb, var(--vpr-primary) 4%, var(--vpr-card)); }
 .spoken { margin: 8px 0 0; padding-left: 14px; border-left: 3px solid var(--vpr-accent); max-width: 62ch; }
 .spoken .when { color: var(--vpr-muted); font-size: 13.5px; }
+.incidents .sub, .incidents .when { color: var(--vpr-muted); font-size: 13.5px; margin-top: 2px; }
 
 .notice { border-radius: 10px; padding: 12px 14px; margin-bottom: 16px; background: color-mix(in srgb, var(--vpr-warn) 14%, transparent); }
 .notice.error { background: color-mix(in srgb, var(--vpr-error) 12%, transparent); }
@@ -1072,6 +1073,7 @@ class VoicePersonaRouterPanel extends HTMLElement {
           h("button", { class: "link", onclick: () => this._openGuide(1) }, this._t("overview.again"))
         )
       ),
+      this._incidentsCard(people),
       last &&
         h(
           "div",
@@ -1111,6 +1113,61 @@ class VoicePersonaRouterPanel extends HTMLElement {
       h("label", { for: id }, label),
       h("div", { class: "toggle" }, h("input", { type: "checkbox", id, checked, onchange: (ev) => onchange(ev.target.checked) }), h("span", {})),
       help && h("div", { class: "help" }, help)
+    );
+  }
+
+  /**
+   * What went wrong with this assistant in the last day (incidents.py). The wording is the
+   * integration's own, the same a person is told when they ask the assistant.
+   */
+  _incidentsCard(people) {
+    const router = this._router;
+    const incidents = router.incidents || [];
+    const whose = { owner: people.owner, wife: people.partner };
+    const tool =
+      router.incidents_tool === false
+        ? "The main agent cannot tell a person about these yet: switch on Voice Assistant Manager next to Assist in its settings."
+        : "A recognised person can ask the assistant what went wrong. They are told their own and those that are nobody's, never the other person's.";
+    return h(
+      "div",
+      { class: "card" },
+      h("h3", {}, "What went wrong lately"),
+      h(
+        "p",
+        { class: "intro" },
+        `Problems this assistant noticed in the last day, newest first. They are kept in memory and start empty after a restart. ${tool}`
+      ),
+      incidents.length
+        ? h(
+            "ul",
+            { class: "status incidents" },
+            incidents.map((row) =>
+              h(
+                "li",
+                { class: "warn" },
+                h("span", { class: "mark" }),
+                h(
+                  "div",
+                  { class: "text" },
+                  h("div", {}, row.what),
+                  h("div", { class: "sub" }, row.fix),
+                  h(
+                    "div",
+                    { class: "when" },
+                    [
+                      this._when(row.at),
+                      row.count > 1 && `${row.count} times in a row`,
+                      whose[row.who] ? `in a turn of ${whose[row.who]}` : "nobody's turn",
+                      row.about,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  )
+                )
+              )
+            )
+          )
+        : h("div", { class: "empty" }, "Nothing went wrong in the last day that this assistant knows of.")
     );
   }
 

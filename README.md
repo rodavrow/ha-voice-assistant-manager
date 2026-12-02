@@ -34,6 +34,7 @@ It sits in front of a conversation agent you already have (any LLM agent) and lo
 - **Favorites.** "Play Radio 2" plays your own Radio 2 on the speaker you are talking to, instantly. Save stations, podcasts and playlists by voice or on the pages, for yourself or the household. See [Favorites](docs/favorites.md).
 - **A chat show.** Two assistants talk to each other on a speaker, each in its own character and voice, and you can join in or tell them to stop. They can only talk. See [Chat show](docs/chat-show.md).
 - **An avatar.** A face on a screen that moves its lips to what the assistant says, through a LiveTalking server. A satellite without avatar mode still speaks as before; one whose firmware has avatar mode shows and speaks the avatar itself. An administrator can also talk to the avatar on the Voice Manager page, without a satellite, and show it a photo to ask about. See [Avatar](docs/avatar.md).
+- **It can say what went wrong.** Ask "what went wrong?" and the assistant tells you, from a fixed list of problems it noticed itself. It never reads the log. See [Troubleshooting](docs/troubleshooting.md#asking-the-assistant-what-went-wrong).
 - **A page for each person.** Alex and Sam can manage their own persona, reminders, remembered facts and favorites, and start a chat show, without being administrators. See [My assistant](#my-assistant).
 - **A settings page in the sidebar,** for everything above. There is no YAML to edit for the assistants themselves.
 

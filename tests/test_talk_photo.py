@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
-from custom_components.voice_assistant_manager import photo, talk
+from custom_components.voice_assistant_manager import incidents, photo, talk
 from custom_components.voice_assistant_manager.const import DOMAIN
 from custom_components.voice_assistant_manager.status import router_status
 
@@ -772,3 +772,17 @@ def test_the_settings_page_has_the_photos_block_with_its_test():
     assert 'this._entityField("photos", "agent", "ai_task"' in script
     assert 'this._call("photo/test"' in script
     assert "Home Assistant has no AI Task entity yet" in script
+
+
+async def test_a_photo_that_cannot_be_looked_at_is_kept_for_the_one_who_took_it(
+    hass, jeeves, eyes, agents
+):
+    eyes.error = HomeAssistantError("the model is down")
+    await talk.async_open(hass, jeeves.entry, ALEX, "offer-sdp")
+    talk.set_photo(hass, jeeves.entry.entry_id, ALEX, a_photo())
+
+    await ask(hass, jeeves.entry, "What is this?", user_id=ALEX)
+
+    kept = incidents.everything(hass, jeeves.entry.entry_id)
+    assert [i.reason for i in kept] == [incidents.Reason.PHOTO_NOT_SEEN]
+    assert kept[0].who in ("owner", "wife")

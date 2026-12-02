@@ -24,7 +24,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import avatar_stream, emotion
+from . import avatar_stream, emotion, incidents
 from .avatar import (
     CONF_AVATAR_ID,
     CONF_ENABLED,
@@ -36,6 +36,7 @@ from .avatar import (
     normalize_url,
 )
 from .const import DOMAIN
+from .incidents import Reason
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -71,7 +72,9 @@ class AvatarTTSEntity(tts.TextToSpeechEntity):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        self._sender = AvatarSender(self.hass, self.entity_id)
+        self._sender = AvatarSender(
+            self.hass, self.entity_id, lambda: self._note(Reason.AVATAR_UNREACHABLE)
+        )
 
     # What the engine offers, read at call time
 
@@ -185,6 +188,12 @@ class AvatarTTSEntity(tts.TextToSpeechEntity):
             "spoken and its avatar got no audio",
             self.entity_id, why,
         )
+        self._note(Reason.VOICE_FAILED)
+
+    def _note(self, reason: Reason) -> None:
+        """Keep what went wrong with this assistant's voice or avatar. It belongs to nobody:
+        the voice runs after the turn, and does not know whose reply it speaks."""
+        incidents.note(self.hass, reason, self._entry.entry_id)
 
     async def _copying(
         self, extension: str, chunks: AsyncGenerator[bytes], options: Mapping[str, Any]
@@ -251,6 +260,7 @@ class AvatarTTSEntity(tts.TextToSpeechEntity):
             feed = avatar_stream.ReplyFeed(
                 self.hass, target, extension, options,
                 answering=lambda: avatar_stream.answering(self.hass, entry_id),
+                broke=lambda: self._note(Reason.AVATAR_STREAM_BROKE),
             )
             if not await feed.async_open():
                 return None
@@ -260,6 +270,7 @@ class AvatarTTSEntity(tts.TextToSpeechEntity):
             )
         except Exception:  # noqa: BLE001 - the speech must never fail because of this
             _LOGGER.warning("Avatar stream: could not be opened", exc_info=True)
+            self._note(Reason.AVATAR_STREAM_BROKE)
             return None
         return feed
 

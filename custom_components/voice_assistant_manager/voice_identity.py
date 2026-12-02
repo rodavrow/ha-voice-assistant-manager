@@ -20,6 +20,7 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from . import incidents
 from .avatar import esphome_entity
 from .const import DEFAULT_MATCH_WITHIN, PERSON_SECTION, WAKE_WORD_SENSOR
 from .listening import listening_since
@@ -241,6 +242,7 @@ class VoiceIdentity:
         """
         if not device_id or not self._recognises_speakers(device_id):
             return resolve_speaker(None, None, user_map, no_helper_role)
+        incidents.note(self.hass, incidents.Reason.NO_VOICE_HELPER)
         if device_id not in self._no_helper:
             self._no_helper.add(device_id)
             _LOGGER.warning(
@@ -264,6 +266,8 @@ class VoiceIdentity:
         """Keep which satellites gave no voice match on their last turn; warn once each."""
         if not device_id:
             return
+        if not arrived:
+            incidents.note(self.hass, incidents.Reason.NO_VOICE_MATCH)
         if arrived:
             self._no_match.discard(device_id)
         elif device_id not in self._no_match:

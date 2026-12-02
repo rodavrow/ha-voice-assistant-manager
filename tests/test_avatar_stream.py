@@ -914,3 +914,68 @@ async def test_regression_a_session_last_reported_by_an_away_display_is_not_pres
 
     assert device_sessions(hass) == frozenset({"sess-1"})  # A copy still skips it.
     assert present_device_sessions(hass) == frozenset()
+
+
+# What went wrong is told to whoever made the feed (incidents.py).
+
+
+async def test_a_reply_that_breaks_off_tells_its_maker(hass, live, target):
+    broke: list[bool] = []
+
+    class BrokenDecoder(FakeDecoder):
+        async def async_write(self, audio: bytes) -> None:
+            raise BrokenPipeError("ffmpeg went away")
+
+    with use_decoder(BrokenDecoder()):
+        feed = ReplyFeed(hass, target, "mp3", {}, broke=lambda: broke.append(True))
+        await feed.async_open()
+        feed.write(b"one")
+        await asyncio.wait_for(feed.async_run(), timeout=1)
+
+    assert broke == [True]
+
+
+async def test_a_livetalking_that_stops_reading_tells_the_maker(hass, live, target):
+    broke: list[bool] = []
+    feed = ReplyFeed(hass, target, "mp3", {}, broke=lambda: broke.append(True))
+    await feed.async_open()
+
+    async def never(data: bytes) -> None:
+        await asyncio.Event().wait()
+
+    live.socket.send_bytes = never  # type: ignore[method-assign]
+    feed.write(b"one")
+    feed.finish()
+    with patch.object(avatar_stream, "SEND_TIMEOUT", 0.01):
+        await asyncio.wait_for(feed.async_run(), timeout=1)
+
+    assert broke == [True]
+
+
+async def test_a_reply_past_the_limit_tells_the_maker(hass, live, target):
+    broke: list[bool] = []
+
+    class EndlessDecoder(FakeDecoder):
+        async def async_close_input(self) -> None:
+            """Never says its output ended."""
+
+    with use_decoder(EndlessDecoder()), patch.object(avatar_stream, "RUN_LIMIT", 0.05):
+        feed = ReplyFeed(hass, target, "mp3", {}, broke=lambda: broke.append(True))
+        await feed.async_open()
+        feed.write(b"one")
+        feed.finish()
+        await asyncio.wait_for(feed.async_run(), timeout=1)
+
+    assert broke == [True]
+
+
+async def test_a_reply_that_ends_well_tells_nothing(hass, live, target):
+    broke: list[bool] = []
+    feed = ReplyFeed(hass, target, "mp3", {}, broke=lambda: broke.append(True))
+    await feed.async_open()
+    feed.write(b"one")
+    feed.finish()
+
+    await asyncio.wait_for(feed.async_run(), timeout=1)
+
+    assert broke == []

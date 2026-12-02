@@ -11,6 +11,8 @@ from homeassistant.components.conversation.chat_log import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
+from custom_components.voice_assistant_manager import incidents
+from custom_components.voice_assistant_manager.const import DOMAIN
 from custom_components.voice_assistant_manager.memory import (
     EXTRACTION_INSTRUCTIONS,
     REMEMBER_RULE,
@@ -680,3 +682,14 @@ async def test_replies_are_left_alone_when_the_tool_calls_cannot_be_seen(hass: H
         result = await ask(hass, entry, "Remind me at 5 pm to call the plumber")
 
     assert result.response.speech["plain"]["speech"] == "Certainly, your reminder is set."
+
+
+async def test_a_reminder_confirmed_but_not_set_is_kept_as_an_incident(hass: HomeAssistant):
+    await reply_after(
+        hass, "Remind me at 5 pm to call the plumber", "Certainly, your reminder is set.", []
+    )
+
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    assert [(i.reason, i.who) for i in incidents.everything(hass, entry.entry_id)] == [
+        (incidents.Reason.REMINDER_NOT_SET, "owner")
+    ]

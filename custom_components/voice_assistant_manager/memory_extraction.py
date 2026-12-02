@@ -16,6 +16,7 @@ from homeassistant.components import conversation
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import intent
 
+from . import incidents
 from .const import Person
 from .helpers import speech_text
 from .memory_holders import shared_list_ok
@@ -309,5 +310,14 @@ async def async_run_extraction(
         await _async_extract(hass, memory, settings, exchange)
     except TimeoutError:
         _LOGGER.debug("Memory agent took longer than %s s, nothing saved", EXTRACTION_TIMEOUT)
+        _note_not_saved(hass, exchange)
     except Exception:  # noqa: BLE001 - a failed memory pass must never reach Home Assistant
         _LOGGER.warning("Memory pass failed, nothing saved", exc_info=True)
+        _note_not_saved(hass, exchange)
+
+
+def _note_not_saved(hass: HomeAssistant, exchange: Exchange) -> None:
+    """Keep, for the person whose turn it was, that nothing was remembered from it."""
+    incidents.note(
+        hass, incidents.Reason.MEMORY_NOT_SAVED, exchange.entry_id, exchange.person
+    )

@@ -376,3 +376,19 @@ async def test_regression_the_answer_to_a_question_does_not_wait_for_a_match(has
 
     assert who == "owner"
     assert time.monotonic() - began < 1
+
+
+async def test_a_turn_without_a_voice_match_is_kept_as_nobodys_incident(hass):
+    from custom_components.voice_assistant_manager import incidents  # noqa: PLC0415
+
+    entry = await add_router(hass)
+    kitchen = add_satellite(hass)
+    helper_since(hass, kitchen, "owner", 600)
+    agents = FakeAgents()
+
+    await said(hass, entry, kitchen, agents)
+    await said(hass, entry, kitchen, agents)
+
+    assert [(i.reason, i.who, i.count) for i in incidents.everything(hass, entry.entry_id)] == [
+        (incidents.Reason.NO_VOICE_MATCH, None, 2)
+    ]

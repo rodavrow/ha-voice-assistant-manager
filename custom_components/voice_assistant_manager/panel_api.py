@@ -25,8 +25,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.translation import async_get_translations
 
+from . import incidents, stage, talk, talk_api
 from . import photo as photos
-from . import stage, talk, talk_api
 from .announce import writer_agent
 from .avatar import (
     CONF_AVATAR_ID,
@@ -178,6 +178,9 @@ async def _router(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
         "calendars": [dict(row) for row in calendar_rows(entry.options)],
         "people": person_names(settings),
         "status": router_status(hass, entry, settings),
+        # What went wrong lately, and whether the main agent can tell a person about it.
+        "incidents": incidents.shown(hass, entry.entry_id),
+        "incidents_tool": favorites_tools_on(hass, main_agent(entry, settings)),
         "memory": [
             {"key": key, "label": label, "items": memory.items(key)}
             for key, label in memory_list_choices(memory, entry.entry_id, settings)

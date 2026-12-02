@@ -534,7 +534,7 @@ Everything else (who spoke last, a running chat, open sessions) is kept in memor
 | Entities | One `conversation` entity per assistant; one `tts` entity per avatar |
 | Actions | `compose_announcement`, `prepare_announcement`, `start_chat`, `stop_chat`, `create_reminder_event`, `cancel_reminder_event`, `list_reminder_events` |
 | Event | `voice_assistant_manager_calendar_due` |
-| Tools for the main agent | An LLM API named **Voice Assistant Manager**, with `play_favorite`, `save_favorite`, `remove_favorite`, `list_favorites` |
+| Tools for the main agent | An LLM API named **Voice Assistant Manager**, with `play_favorite`, `save_favorite`, `remove_favorite`, `list_favorites`, and `what_went_wrong` (read-only: [what it tells](troubleshooting.md#asking-the-assistant-what-went-wrong)) |
 | Pages | `/voice-assistant-manager` (administrators) and `/my-assistant` (everyone) |
 
 [Contributing](../CONTRIBUTING.md) says how to run the tests.

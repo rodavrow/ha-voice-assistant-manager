@@ -64,6 +64,8 @@ FAVORITES: Final = "favorites"
 FAVORITES_LOCK: Final = "favorites_lock"
 # The chat show manager.
 CHAT_SHOW: Final = "chat_show"
+# Entry id -> what went wrong lately (incidents.py).
+INCIDENTS: Final = "incidents"
 
 
 def domain_data(hass: HomeAssistant) -> dict[str, Any]:

@@ -10,6 +10,8 @@
       "entry_id": "<entry 1>",
       "guide": "none",
       "guide_step": null,
+      "incidents": [],
+      "incidents_tool": null,
       "last_announced": null,
       "memory": [
         {

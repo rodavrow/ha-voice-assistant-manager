@@ -41,6 +41,8 @@ The tools let the main agent handle everything except the exact "play" request: 
 
 Why this is needed: the quick path is fast but narrow. It only catches a request that is exactly "play" followed by a favorite's name. Anything else goes to the main agent, and without the tools the main agent does not know your favorites. It then falls back to searching Music Assistant, which may pick the wrong station.
 
+The same switch gives the main agent the tool that tells a person [what went wrong](troubleshooting.md#asking-the-assistant-what-went-wrong), also with favorites off.
+
 The Voice Manager page warns you when favorites are on for an assistant whose main agent does not have the tools switched on. When your main agent's integration does not say which tools it uses, the check cannot be made and no warning appears.
 
 ## The quick path and the tools

@@ -28,7 +28,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_SUPPORTED_FEATURES, STATE_UNAVAILABLE
 from homeassistant.core import Context, HomeAssistant
 
-from . import data_keys
+from . import data_keys, incidents
 from .const import DOMAIN
 from .memory_store import clean_text
 
@@ -281,6 +281,8 @@ async def async_look(
             "%s: a photo could not be looked at (%s), so the assistant answers without it",
             entry.title, err,
         )
+        # In the turn of the one who took it: theirs to be told.
+        incidents.note(hass, incidents.Reason.PHOTO_NOT_SEEN)
         return None
     warned.discard(agent)
     return description

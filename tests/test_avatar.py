@@ -624,3 +624,26 @@ async def test_copies_go_out_again_once_the_session_is_known(hass, aioclient_moc
 
     uploads = [c for c in aioclient_mock.mock_calls if str(c[1]) == HUMANAUDIO]
     assert [form_fields(c[2])["sessionid"][1] for c in uploads] == ["viewer"]
+
+
+async def test_each_clip_that_does_not_arrive_is_told_to_the_maker(hass, aioclient_mock):
+    aioclient_mock.get(SESSIONS, exc=aiohttp.ClientConnectionError("refused"))
+    failed: list[bool] = []
+    sender = avatar.AvatarSender(hass, "tts.ada_avatar", lambda: failed.append(True))
+
+    await sender.async_send(BASE, "mp3", MP3, {})
+    await sender.async_send(BASE, "mp3", MP3, {})
+
+    assert failed == [True, True]
+
+
+async def test_a_clip_that_arrives_tells_the_maker_nothing(hass, aioclient_mock):
+    aioclient_mock.get(SESSIONS, json=sessions_reply("one"))
+    aioclient_mock.post(INTERRUPT, json={"code": 0})
+    aioclient_mock.post(HUMANAUDIO, json={"code": 0})
+    failed: list[bool] = []
+    sender = avatar.AvatarSender(hass, "tts.ada_avatar", lambda: failed.append(True))
+
+    await sender.async_send(BASE, "mp3", MP3, {})
+
+    assert failed == []
