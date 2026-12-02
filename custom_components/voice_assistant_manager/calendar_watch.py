@@ -20,7 +20,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import data_keys
+from . import data_keys, incidents
 from .announce import async_compose_calendar_line
 from .calendars import (
     DEFAULT_ALL_DAY_TIME,
@@ -294,19 +294,19 @@ class CalendarWatcher:
         except TimeoutError:
             if calendar not in self._failing:
                 _LOGGER.warning("%s did not answer within %s seconds", calendar, FETCH_TIMEOUT)
-            self._failing.add(calendar)
+            self._note_unreachable(calendar)
             return None
         except Exception as err:  # noqa: BLE001 - one calendar must not stop the others
             if calendar not in self._failing:
                 _LOGGER.warning("Could not get the events of %s: %s", calendar, err)
-            self._failing.add(calendar)
+            self._note_unreachable(calendar)
             return None
         answer = response.get(calendar) if isinstance(response, Mapping) else None
         raw = answer.get("events") if isinstance(answer, Mapping) else None
         if not isinstance(raw, list):
             if calendar not in self._failing:
                 _LOGGER.warning("%s did not answer with a list of events", calendar)
-            self._failing.add(calendar)
+            self._note_unreachable(calendar)
             return None
         self._failing.discard(calendar)
         events = [parse_occurrence(calendar, item, zone) for item in raw]
@@ -359,6 +359,17 @@ class CalendarWatcher:
             )
         except Exception as err:  # noqa: BLE001 - one event must not stop the others
             _LOGGER.warning("Could not call %s for a calendar event: %s", script, err)
+            incidents.note(
+                self._hass, incidents.Reason.CALENDAR_SCRIPT_FAILED, self._entry.entry_id
+            )
+
+    def _note_unreachable(self, calendar: str) -> None:
+        """A calendar gave no events: kept once per outage, like the warning."""
+        if calendar not in self._failing:
+            incidents.note(
+                self._hass, incidents.Reason.CALENDAR_UNREACHABLE, self._entry.entry_id
+            )
+        self._failing.add(calendar)
 
     async def _save(self, now: datetime) -> None:
         self._saved_at = now

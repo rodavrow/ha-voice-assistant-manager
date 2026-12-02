@@ -48,7 +48,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 from homeassistant.util import ulid
 
-from . import avatar_stream, const, emotion, reply_checks, talk
+from . import avatar_stream, const, emotion, incidents, reply_checks, talk
 from . import photo as photos
 from .announce import safe_toolless_agent
 from .chat_show import get_manager
@@ -77,6 +77,7 @@ from .favorites_play import (
     resolve_player,
 )
 from .helpers import speech_text
+from .incidents import Reason
 from .memory import (
     MEMORY_FULL_RULE,
     REMEMBER_RULE,
@@ -340,11 +341,13 @@ class PersonaRouter(conversation.ConversationEntity):
             response = result.response
             if response.response_type == intent.IntentResponseType.ERROR:
                 _LOGGER.warning("Reply agent returned an error, using a fixed line")
+                incidents.note(self.hass, Reason.REFUSAL_AGENT_FAILED)
                 return None
             speech = speech_text(response)
             return str(speech).strip() or None
         except Exception:  # noqa: BLE001 - a failed reply agent must never block the reply
             _LOGGER.exception("Reply agent failed, using a fixed line")
+            incidents.note(self.hass, Reason.REFUSAL_AGENT_FAILED)
             return None
 
     def _labelled_text(self, user_input: Input, label: object) -> str:
@@ -373,6 +376,11 @@ class PersonaRouter(conversation.ConversationEntity):
         An unsafe one is logged once per agent, not on every request.
         """
         safe = safe_toolless_agent(self.hass, self._entry, agent)
+        if safe is None:
+            incidents.note(
+                self.hass,
+                Reason.REFUSAL_AGENT_UNSAFE if use == "refusal" else Reason.MEMORY_AGENT_UNSAFE,
+            )
         if safe is not None:
             self._unsafe_logged.pop(use, None)
         elif self._unsafe_logged.get(use) != agent:
@@ -443,6 +451,7 @@ class PersonaRouter(conversation.ConversationEntity):
             return "\n\n".join(block for block in blocks if block)
         except Exception:  # noqa: BLE001 - memory must never cost the person their persona
             _LOGGER.exception("Could not read memory, answering without it")
+            incidents.note(self.hass, Reason.MEMORY_NOT_READ)
             return ""
 
     def _reminder_settings(self) -> dict[str, Any]:
@@ -508,16 +517,19 @@ class PersonaRouter(conversation.ConversationEntity):
                     "The main agent said which reminders there are without looking them "
                     "up, correcting it"
                 )
+                incidents.note(self.hass, Reason.REMINDERS_NOT_LOOKED_UP)
                 line = DEFAULT_LIST_FAILURE_LINE
             elif fix == "cancel":
                 _LOGGER.warning(
                     "The main agent confirmed a cancellation it did not make, correcting it"
                 )
+                incidents.note(self.hass, Reason.REMINDER_NOT_CANCELLED)
                 line = DEFAULT_CANCEL_FAILURE_LINE
             else:
                 _LOGGER.warning(
                     "The main agent confirmed a reminder it did not set, correcting it"
                 )
+                incidents.note(self.hass, Reason.REMINDER_NOT_SET)
                 line = str(self._reminder_settings().get("failure_line") or "").strip()
                 line = line or DEFAULT_FAILURE_LINE
             return self._honest_reply(user_input, result, log, log_start, line), about_reminder
@@ -717,6 +729,7 @@ class PersonaRouter(conversation.ConversationEntity):
             )
         except Exception:  # noqa: BLE001 - the main agent can still answer
             _LOGGER.exception("Built-in command handling failed, asking the main agent")
+            incidents.note(self.hass, Reason.BUILT_IN_FAILED)
             return None
 
     async def _favorite_reply(
@@ -750,6 +763,7 @@ class PersonaRouter(conversation.ConversationEntity):
                 )
         except Exception:  # noqa: BLE001 - the request goes on as if it were no favorite
             _LOGGER.exception("Could not play a favorite, handling the request as usual")
+            incidents.note(self.hass, Reason.FAVORITE_FAILED)
             return None
         return await self._answer_in_history(user_input, log, text, reply)
 
@@ -991,6 +1005,15 @@ class PersonaRouter(conversation.ConversationEntity):
             result = dataclasses.replace(result, conversation_id=user_input.conversation_id)
         return result, log, log_start
 
+    def _agent_down_reply(self, user_input: Input, person: Person | None) -> str:
+        """What is said when the main agent gave no answer: the usual short line, or, to a
+        person who asked what went wrong, what did. No model writes that (incidents.py)."""
+        if person is not None and incidents.asks_what_went_wrong(user_input.text):
+            return incidents.spoken(
+                incidents.recent(self.hass, self._entry.entry_id, person)
+            )
+        return self._agent_down_line()
+
     def _agent_down_line(self) -> str:
         advanced = self._entry.options.get("advanced") or {}
         return str(advanced.get("agent_down_line") or "").strip() or DEFAULT_AGENT_DOWN_LINE
@@ -1041,6 +1064,7 @@ class PersonaRouter(conversation.ConversationEntity):
                 emotion.face_table(self._entry),
             )
             log.delta_listener = stream
+        incident_turn = incidents.begin_turn(self._entry.entry_id)
         corrected = _HONEST_LINE.set(None)
         put_right = _SECOND_ANSWER.set(None)
         streaming = _STREAM.set(stream)
@@ -1064,6 +1088,7 @@ class PersonaRouter(conversation.ConversationEntity):
             _HONEST_LINE.reset(corrected)
             _SECOND_ANSWER.reset(put_right)
             _STREAM.reset(streaming)
+            incidents.end_turn(incident_turn)
             if stream is not None:
                 stream.finish()
                 # A reply streams to the voice as it is written, so a wrong one may
@@ -1163,6 +1188,7 @@ class PersonaRouter(conversation.ConversationEntity):
             again = await ask(note)
         except Exception:  # noqa: BLE001 - the first reply stands, see above
             _LOGGER.exception("The main agent failed when asked once more")
+            incidents.note(self.hass, Reason.MAIN_AGENT_FAILED)
             again = None
         finally:
             if stream is not None:
@@ -1224,8 +1250,11 @@ class PersonaRouter(conversation.ConversationEntity):
                 "A request of %d characters is longer than an assistant takes, refusing it",
                 len(user_input.text),
             )
+            incidents.note(self.hass, Reason.REQUEST_TOO_LONG)
             return self._speak(user_input, TOO_LONG_LINE)
         resp = await self._lookup(user_input)
+        # From here on, what goes wrong in this turn is this person's to be told.
+        incidents.turn_person(_known_person(resp))
         self._note_asker(user_input, resp)
         # A photo the person took on the Talk page to ask about. It goes with this turn
         # whoever they turn out to be, so it never waits for a later one.
@@ -1263,7 +1292,7 @@ class PersonaRouter(conversation.ConversationEntity):
         ask = self._main_agent_asker(user_input, resp, person, main_agent)
         result = await self._first_answer(ask, text, conversation_id, main_agent)
         if result is None:
-            return self._speak(user_input, self._agent_down_line())
+            return self._speak(user_input, self._agent_down_reply(user_input, person))
         return await self._checked_answer(
             user_input, resp, result, log, log_start, conversation_id, ask
         )
@@ -1300,6 +1329,7 @@ class PersonaRouter(conversation.ConversationEntity):
         except Exception:  # noqa: BLE001 - a failed lookup is refused below
             resp = None
             _LOGGER.exception("Could not work out who is speaking, refusing")
+            incidents.note(self.hass, Reason.LOOKUP_FAILED)
         return resp
 
     async def _chat_show_answer(self, user_input: Input, resp: Lookup | None) -> Result | None:
@@ -1348,6 +1378,7 @@ class PersonaRouter(conversation.ConversationEntity):
                 "The 'who is speaking' script answered that the speaker is no known person "
                 "but gave no fixed reply and no reply agent, so the request is refused"
             )
+            incidents.note(self.hass, Reason.SCRIPT_NO_REPLY)
             return self._speak(user_input, LAST_RESORT_REPLY)
         return None
 
@@ -1406,8 +1437,8 @@ class PersonaRouter(conversation.ConversationEntity):
 
         return ask
 
-    @staticmethod
     async def _first_answer(
+        self,
         ask: Callable[[str, str | None], Awaitable[Result]],
         text: str,
         conversation_id: str | None,
@@ -1418,6 +1449,7 @@ class PersonaRouter(conversation.ConversationEntity):
             result = await ask(text, conversation_id)
         except Exception:  # noqa: BLE001 - the person hears a line, not a failed turn
             _LOGGER.exception("The main agent %s failed, answering with a short line", main_agent)
+            incidents.note(self.hass, Reason.MAIN_AGENT_FAILED)
             return None
         if _silent_error(result):
             _LOGGER.error(
@@ -1425,6 +1457,7 @@ class PersonaRouter(conversation.ConversationEntity):
                 "short line",
                 main_agent,
             )
+            incidents.note(self.hass, Reason.MAIN_AGENT_NO_WORDS)
             return None
         return result
 
@@ -1466,6 +1499,7 @@ class PersonaRouter(conversation.ConversationEntity):
                 _LOGGER.warning(
                     "The main agent again said something was done although no tool did it"
                 )
+                incidents.note(self.hass, Reason.ACTION_NOT_DONE)
                 result = self._honest_reply(
                     user_input, result, log, log_start, DEFAULT_ACTION_FAILURE_LINE
                 )

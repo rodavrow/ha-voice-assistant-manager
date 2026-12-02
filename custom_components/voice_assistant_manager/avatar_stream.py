@@ -309,8 +309,11 @@ class ReplyFeed:
         extension: str,
         options: Mapping[str, Any],
         answering: Callable[[], bool] | None = None,
+        broke: Callable[[], None] | None = None,
     ) -> None:
         self._hass = hass
+        # Told when the reply broke off, so that the assistant can say so (incidents.py).
+        self._broke = broke or (lambda: None)
         # Whether the assistant's turn still runs; None for a clip that is already whole.
         self._answering = answering
         self._target = target
@@ -414,8 +417,10 @@ class ReplyFeed:
                 "Avatar stream: reply %s did not end within %d s, closing it",
                 self.reply_id, RUN_LIMIT,
             )
+            self._broke()
         except Exception:  # noqa: BLE001 - the speech itself must never fail because of this
             _LOGGER.warning("Avatar stream: stopped by an unexpected error", exc_info=True)
+            self._broke()
         finally:
             self._stopped = True
             _LOGGER.debug(
@@ -436,6 +441,7 @@ class ReplyFeed:
                         "Avatar stream: reply %s stopped, %s failed",
                         self.reply_id, step, exc_info=outcome,
                     )
+                    self._broke()
             await self._async_release()
 
     async def _async_decode(self, decoder: Decoder) -> None:
@@ -517,6 +523,7 @@ class ReplyFeed:
                     "ending it there",
                     self.reply_id, SEND_TIMEOUT,
                 )
+                self._broke()
                 self._stopped = True
                 return
             self._sent_bytes += len(pcm)

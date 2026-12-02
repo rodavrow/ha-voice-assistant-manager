@@ -27,7 +27,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import intent
 from homeassistant.helpers.service import async_register_admin_service
 
-from . import announcement_look, emotion
+from . import announcement_look, emotion, incidents
 from .const import DOMAIN, REPLY_AGENT_TIMEOUT
 from .helpers import speech_text
 from .memory import clean_text, router_agent_ids
@@ -259,6 +259,7 @@ def writer_agent(hass: HomeAssistant, entry: ConfigEntry, *, quiet: bool = False
     agent = chosen_writer(entry.options)
     safe = safe_toolless_agent(hass, entry, agent)
     if agent and safe is None and not quiet:
+        incidents.note(hass, incidents.Reason.ANNOUNCEMENT_AGENT_UNSAFE, entry.entry_id)
         _LOGGER.warning(
             "%s is missing, is an assistant or can control the home, so it may not write "
             "announcements",
@@ -447,6 +448,8 @@ async def async_compose_calendar_line(
         return line
     except TimeoutError:
         _LOGGER.debug("Calendar line took longer than %s s, returning no text", COMPOSE_TIMEOUT)
+        incidents.note(hass, incidents.Reason.CALENDAR_LINE_FAILED, entry.entry_id)
     except Exception:  # noqa: BLE001 - the caller must always get an answer to fall back on
         _LOGGER.warning("Could not compose a calendar line", exc_info=True)
+        incidents.note(hass, incidents.Reason.CALENDAR_LINE_FAILED, entry.entry_id)
     return ""

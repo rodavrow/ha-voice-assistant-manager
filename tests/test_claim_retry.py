@@ -16,6 +16,8 @@ from homeassistant.components.conversation.chat_log import (
 from homeassistant.helpers import llm
 from homeassistant.helpers.chat_session import async_get_chat_session
 
+from custom_components.voice_assistant_manager import incidents
+from custom_components.voice_assistant_manager.const import DOMAIN
 from custom_components.voice_assistant_manager.reminders import (
     a_tool_worked,
     DEFAULT_ACTION_FAILURE_LINE,
@@ -525,3 +527,29 @@ async def test_one_call_that_worked_among_failed_ones_backs_the_reply(hass):
 
     assert said == "I've changed the lights."
     assert len(agent.texts) == 1
+
+
+async def test_an_action_claimed_twice_is_kept_as_an_incident(hass):
+    agent = Scripted(
+        ("I've turned on the kitchen lights.", []),
+        ("I've turned them on, as you asked.", []),
+    )
+
+    await asked(hass, agent, "Turn on the kitchen lights")
+
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    assert [(i.reason, i.who) for i in incidents.everything(hass, entry.entry_id)] == [
+        (incidents.Reason.ACTION_NOT_DONE, "owner")
+    ]
+
+
+async def test_an_action_done_on_the_second_try_is_no_incident(hass):
+    agent = Scripted(
+        ("I've turned on the kitchen lights.", []),
+        ("Which lights do you mean?", []),
+    )
+
+    await asked(hass, agent, "Turn on the kitchen lights")
+
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    assert incidents.everything(hass, entry.entry_id) == []

@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 rodavrow
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The favorites tools the main agent can use: an LLM API, switched on next to Assist.
+"""The tools the main agent can use: an LLM API, switched on next to Assist. They are the
+favorites tools, and the one that tells what went wrong lately (incidents_llm.py).
 
 Who is asking is never the model's to say: each tool reads the router's record for its own
 context id (favorites_context) and refuses without one. Results are
@@ -43,6 +44,8 @@ from .favorites_play import (
     player_name,
     resolve_player,
 )
+from .incidents_llm import PROMPT as INCIDENTS_PROMPT
+from .incidents_llm import WhatWentWrongTool
 from .memory import Person
 from .panel import speaker_overrides
 
@@ -350,13 +353,15 @@ class FavoritesAPI(llm.API):
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
         return llm.APIInstance(
             api=self,
-            api_prompt=API_PROMPT,
+            api_prompt=f"{API_PROMPT} {INCIDENTS_PROMPT}",
             llm_context=llm_context,
             tools=[
                 PlayFavoriteTool(),
                 SaveFavoriteTool(),
                 RemoveFavoriteTool(),
                 ListFavoritesTool(),
+                # Not a favorites tool: it works with favorites off (incidents_llm.py).
+                WhatWentWrongTool(),
             ],
         )
 

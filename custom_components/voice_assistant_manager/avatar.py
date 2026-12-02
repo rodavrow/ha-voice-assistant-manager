@@ -14,7 +14,7 @@ import io
 import json
 import logging
 import wave
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, TypeGuard
 from urllib.parse import urlsplit
 
@@ -450,9 +450,13 @@ class AvatarSender:
     Never raises; warns once per outage.
     """
 
-    def __init__(self, hass: HomeAssistant, name: str) -> None:
+    def __init__(
+        self, hass: HomeAssistant, name: str, failed: Callable[[], None] | None = None
+    ) -> None:
         self._hass = hass
         self._name = name
+        # Told each time a clip did not reach LiveTalking (incidents.py).
+        self._failed = failed or (lambda: None)
         self._failing = False
         self._warned_format = False
         self._warned_unknown = False
@@ -507,6 +511,7 @@ class AvatarSender:
     def _log_failure(self, err: Exception, *, unexpected: bool = False) -> None:
         first = not self._failing
         self._failing = True
+        self._failed()
         _LOGGER.log(
             logging.WARNING if first else logging.DEBUG,
             "Avatar %s: LiveTalking could not be reached or answered oddly (%s); the speech"

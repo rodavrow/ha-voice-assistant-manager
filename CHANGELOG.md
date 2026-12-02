@@ -7,6 +7,17 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 
 ### Added
 
+- **Ask the assistant what went wrong.** A recognised person can ask "what went wrong?" or
+  "why didn't that work?" and is told what the assistant noticed in the last day: a
+  refused request, a main agent that gave no answer, a reminder that was not set, an
+  avatar server that could not be reached, and so on. The assistant never reads Home
+  Assistant's log. It keeps its own list in memory, of reasons from a fixed list, and all
+  it tells is wording that is part of the integration: nothing from an error message, and
+  nothing anyone said. A person is told their own and those that are nobody's, never the
+  other person's. The main agent gets a read-only tool for it, `what_went_wrong`, with
+  the favorites tools; when the main agent itself is down, the question is answered from
+  the list directly. Administrators see the list on the assistant's overview on the
+  Voice Manager page, under **What went wrong lately**.
 - **Sessions the avatar server allows.** The number of LiveTalking sessions Voice
   Assistant Manager counts on was fixed at 4, so a server started with a higher
   `--max_session` was still treated as full at 4: with three displays connected, a second

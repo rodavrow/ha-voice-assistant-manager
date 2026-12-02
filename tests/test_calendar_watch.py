@@ -1007,3 +1007,35 @@ async def test_regression_security_a_stop_ends_the_row_loop(hass, home, monkeypa
     await check(hass, entry, utc(2026, 11, 22, 18, 0))
 
     assert rows_seen == [WASTE]
+
+
+async def test_a_calendar_that_does_not_answer_is_kept_once_per_outage(hass, home, monkeypatch):
+    from custom_components.voice_assistant_manager import (  # noqa: PLC0415
+        calendar_watch,
+        incidents,
+    )
+
+    monkeypatch.setattr(calendar_watch, "FETCH_TIMEOUT", 0.01, raising=False)
+    entry = await add_router(hass, calendar_options(WASTE_ROW))
+    home.hanging.add(WASTE)
+
+    await asyncio.wait_for(check(hass, entry, utc(2026, 11, 22, 18, 0)), 5)
+    await asyncio.wait_for(check(hass, entry, utc(2026, 11, 22, 18, 1)), 5)
+
+    assert [(i.reason, i.who, i.count) for i in incidents.everything(hass, entry.entry_id)] == [
+        (incidents.Reason.CALENDAR_UNREACHABLE, None, 1)
+    ]
+
+
+async def test_a_calendar_script_that_cannot_be_called_is_kept(hass, home):
+    from custom_components.voice_assistant_manager import incidents  # noqa: PLC0415
+
+    entry = await add_router(hass, calendar_options(FAMILY_ROW))
+    home.events[FAMILY] = [timed(utc(2026, 11, 21, 17, 55), "Dentist")]
+    hass.services.async_remove("script", "turn_on")
+
+    await check(hass, entry, utc(2026, 11, 21, 17, 55))
+
+    assert incidents.Reason.CALENDAR_SCRIPT_FAILED in [
+        i.reason for i in incidents.everything(hass, entry.entry_id)
+    ]

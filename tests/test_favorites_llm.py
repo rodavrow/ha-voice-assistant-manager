@@ -120,6 +120,8 @@ async def test_the_api_offers_the_four_tools_and_says_to_try_a_favorite_first(
 
     assert sorted(tool.name for tool in api.tools) == [
         "list_favorites", "play_favorite", "remove_favorite", "save_favorite",
+        # Not a favorites tool, offered with them (test_incidents.py).
+        "what_went_wrong",
     ]
     assert "play_favorite first" in api.api_prompt
     assert (

@@ -79,6 +79,31 @@ Turn on debug logging for the integration (the entry's menu > **Enable debug log
 | The satellite wakes during a chat line | The assistants say each other's names, which may be its wake words. The assistant ignores what it hears then and the chat goes on. To join in or say stop, wake the satellite between lines. The Stop button always works. |
 | The chat stopped after a restart | A chat is not kept when Home Assistant restarts or one of the two assistants is reloaded. Start it again. |
 
+## Asking the assistant what went wrong
+
+A person the assistant recognises can ask it: "what went wrong?", "why didn't that work?". It answers from a short list it keeps itself. The same list is on the Voice Manager page, on the assistant's overview, under **What went wrong lately**.
+
+**What is on the list.** Each time something fails in a way the assistant handles (it refused a request because no voice match arrived, the main agent gave no answer, a reminder was confirmed but not set, the avatar server could not be reached, and so on), it notes a reason from a fixed list, with the time. There are about 25 reasons. Each has wording that is part of the integration: what happened, and what to do about it.
+
+**What is not on the list.** The assistant never reads Home Assistant's log, and nothing from outside is kept: not the error message, not what was said, not a name or an address. A log holds text that other servers and other people wrote, and an agent with tools should not be handed that. So the answer names the kind of problem. For the error itself, an administrator looks in Home Assistant's log under `voice_assistant_manager`.
+
+**Who is told what.**
+
+- A person is told what went wrong in their own turns, and what belongs to nobody's turn (a refused voice, the voice, the avatar, a calendar).
+- What went wrong in the other person's turn is never told to them.
+- An unknown voice is told nothing: its request never reaches the main agent.
+- An administrator sees all of it on the Voice Manager page, with whose turn it was.
+
+**What you need.** The main agent answers the question with a tool, `what_went_wrong`, which comes with the favorites tools: switch on **Voice Assistant Manager** next to **Assist** in the main agent's settings ([how](favorites.md#switch-the-tools-on-for-the-main-agent)). It works with favorites off. The tool takes no input and only reads.
+
+**When the main agent itself is down,** it cannot call a tool. If the whole request is the question ("what went wrong?", "why didn't that work?", "what was the error?", in English), the assistant then answers from the list itself, in plain wording, with the two newest problems. Any other request gets the usual short line.
+
+**Limits.**
+
+- The list is kept in memory: it starts empty after a restart of Home Assistant, holds 40 problems per assistant and tells none older than a day.
+- It only knows the assistant's own part. A wake word that was not heard, speech that was not recognised, a satellite that is offline and faults inside other integrations are not on it.
+- The same problem several times in a row is one line with a count.
+
 ## An agent was refused
 
 Three agents must have no tools: the one that writes refusals for unknown voices, the one that decides what to save, and the one that writes announcements. Each must exist, and may not be Home Assistant's own agent, an assistant of this integration, or the main agent of one. It may not be able to control the home either. This is checked when the settings are saved, and again before every use. If an agent fails it, the assistant never asks it:
