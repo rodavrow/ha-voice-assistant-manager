@@ -5,6 +5,11 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 
 ## Unreleased
 
+### Fixed
+
+- **The help for "Sessions the avatar server allows" named the wrong number.** LiveTalking
+  takes 5 sessions when `--max_session` is not given, not 4. The setting still starts at 4.
+
 ### Added
 
 - **Ask the assistant what went wrong.** A recognised person can ask "what went wrong?" or
