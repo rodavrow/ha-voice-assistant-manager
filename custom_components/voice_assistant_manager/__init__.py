@@ -8,7 +8,16 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from . import avatar_devices, avatar_stream, data_keys, emotion, incidents, listening, talk
+from . import (
+    avatar_devices,
+    avatar_stream,
+    data_keys,
+    delayed,
+    emotion,
+    incidents,
+    listening,
+    talk,
+)
 from .announce import async_register_services
 from .avatar import SUBENTRY_TYPE as AVATAR
 from .calendar_watch import (
@@ -125,6 +134,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     memory = await async_get_memory(hass)
     await memory.async_remove_entry(entry.entry_id, last=not others)
     incidents.forget(hass, entry.entry_id)
+    delayed.forget(hass, entry.entry_id)
     if not others:
         await (await async_get_favorites(hass)).async_clear()
     await async_remove_watcher_data(hass, entry)

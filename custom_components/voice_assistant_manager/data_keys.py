@@ -54,6 +54,8 @@ PHOTOS_WARNED: Final = "photos_warned"
 AVATAR_LAST_SESSIONS: Final = "avatar_last_sessions"
 # The settings page's state.
 PANEL: Final = "panel"
+# Entry id -> the commands people left to be done later (delayed.py).
+DELAYED_COMMANDS: Final = "delayed_commands"
 # The memory store, once loaded.
 MEMORY: Final = "memory"
 # Held while the memory store loads.
