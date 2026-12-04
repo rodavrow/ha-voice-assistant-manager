@@ -3,10 +3,12 @@
 """What the chat stage card (frontend/stage.js) may ask for, over Home Assistant's websocket.
 
 The card runs on a cast device, logged in as Home Assistant's own "Home Assistant Cast"
-user, which is an administrator, or on a page of this integration for a chat on "This
-device". An administrator may use every command. A person of an assistant, who may start
-such a chat on My assistant, may watch only as their own page, never the stage cast to a
-device; the chat's token, which only the page showing it is sent, guards the rest.
+user, or on a page of this integration for a chat on "This device". That user was an
+administrator up to Home Assistant 2026.11 and is an ordinary user since, so it is known by
+the cast integration's entry, not by its rights. It and an administrator may use every
+command. A person of an assistant, who may start such a chat on My assistant, may watch only
+as their own page, never the stage cast to a device; the chat's token, which only the page
+showing it is sent, guards the rest.
 """
 
 from __future__ import annotations
@@ -36,10 +38,16 @@ def _allowed(
 ) -> bool:
     """Whether the user may use the stage at all; answers the card when not."""
     user = connection.user
-    if user.is_admin or my_routers(hass, user.id):
+    if _device(hass, connection) or my_routers(hass, user.id):
         return True
     connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
     return False
+
+
+def _device(hass: HomeAssistant, connection: websocket_api.ActiveConnection) -> bool:
+    """Whether the user may watch the stage cast to a device."""
+    user = connection.user
+    return user.is_admin or stage.is_cast_user(hass, user)
 
 
 @websocket_api.websocket_command(
@@ -54,10 +62,11 @@ def ws_subscribe(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """The chat this viewer shows now, then each change: a line starting, the chat ending."""
-    if not _allowed(hass, connection, msg):
-        return
-    if not msg["viewer"] and not connection.user.is_admin:
+    if not msg["viewer"] and not _device(hass, connection):
+        stage.card_refused(hass, connection.user)
         connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+        return
+    if not _allowed(hass, connection, msg):
         return
 
     @callback

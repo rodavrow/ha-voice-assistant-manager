@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import aiohttp
+from homeassistant.auth.models import User
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -64,10 +65,13 @@ CARD = "vam-chat-stage-card"
 SCRIPT_URL = f"/{DOMAIN}/stage.js"
 CAST_PLATFORM = "cast"
 
-# How long the device has to open the dashboard and connect both avatars: launching the
-# cast app and logging in takes several seconds.
-CONNECT_WAIT = 45.0
-# The same for the Voice Manager page, which is open already.
+# How long the device has to open the dashboard, until its card watches the stage: launching
+# the cast app and logging in takes several seconds.
+OPEN_WAIT = 15.0
+# How long the card then has to connect both avatars: it gathers its candidates (stage.js,
+# 3 s), LiveTalking answers each offer (CALL_TIMEOUT), and the streams connect.
+CONNECT_WAIT = 20.0
+# The same for the Voice Manager page.
 PAGE_CONNECT_WAIT = 20.0
 # How long the page may be away (its websocket dropped) before its chat ends.
 PAGE_GONE_AFTER = 8.0
@@ -85,6 +89,13 @@ LINGER = 3.0
 CALL_TIMEOUT = 10.0
 # The cast app the stage runs in, as the cast media player names it.
 CAST_APP = "Home Assistant"
+
+# Why a chat on a cast device plays as audio although the stage could be opened: what the
+# page shows with the chat (error.<key> in the translations).
+PROBLEM_REFUSED = "stage_refused"
+PROBLEM_NOT_OPENED = "stage_not_opened"
+PROBLEM_NOT_CONNECTED = "stage_not_connected"
+PROBLEM_CAST_FAILED = "stage_cast_failed"
 
 
 # The speaker of a chat shown by the Voice Manager page: "page:" and the id the page made
@@ -138,6 +149,20 @@ def is_cast_player(hass: HomeAssistant, entity_id: str) -> bool:
     )
 
 
+def is_cast_user(hass: HomeAssistant, user: User) -> bool:
+    """Whether this is the user Home Assistant's cast integration logs its devices in as.
+
+    Up to Home Assistant 2026.11 that user is an administrator; from 2026.12 it is an
+    ordinary user, and an existing one is made one.
+    """
+    if not user.system_generated:
+        return False
+    return any(
+        entry.data.get("user_id") == user.id
+        for entry in hass.config_entries.async_entries(CAST_PLATFORM)
+    )
+
+
 def setup_problem(hass: HomeAssistant) -> str:
     """"" when the stage dashboard and its card are set up, else what is missing."""
     from homeassistant.components.lovelace.const import LOVELACE_DATA  # noqa: PLC0415
@@ -185,6 +210,10 @@ class Show:
     # The page lost a session, or a line could not be spoken: the rest of the chat is audio,
     # or the chat ends when a page shows it.
     broken: bool = False
+    # A card that shows this chat has subscribed.
+    watched: asyncio.Event = field(default_factory=asyncio.Event)
+    # A card that may not watch the stage asked to: nothing will come of waiting for it.
+    refused: asyncio.Event = field(default_factory=asyncio.Event)
 
     def client(self, hass: HomeAssistant, actor: Actor) -> LiveTalkingClient:
         return LiveTalkingClient(async_get_clientsession(hass), actor.url)
@@ -202,6 +231,9 @@ class Stage:
 
     def __init__(self) -> None:
         self.show: Show | None = None
+        # Why the last chat on a cast device was not shown although the stage was opened for
+        # it (a PROBLEM_ key), or "".
+        self.problem = ""
         self._listeners: dict[Listener, str] = {}
 
     def sessions(self) -> frozenset[str]:
@@ -230,6 +262,14 @@ class Stage:
     @callback
     def listen(self, listener: Listener, viewer: str = "") -> Callable[[], None]:
         self._listeners[listener] = viewer
+        show = self.show
+        if show is not None and show.viewer == viewer:
+            show.watched.set()
+        _LOGGER.debug(
+            "Chat stage: %s is watching%s",
+            "a page" if viewer else "a cast device's card",
+            "" if show is None or show.viewer != viewer else ", its chat is waiting",
+        )
         listener(self.snapshot(viewer))
 
         @callback
@@ -325,6 +365,7 @@ async def async_open(
     speaker is a page. Never raises, except when cancelled.
     """
     stage = get_stage(hass)
+    stage.problem = ""
     actors = [_actor(entry, name) for entry, name in zip(entries, names, strict=True)]
     viewer = viewer_of(speaker)
     if not viewer and not is_cast_player(hass, speaker):
@@ -346,36 +387,95 @@ async def async_open(
         viewer=viewer,
     )
     stage.show = show
+    if stage.watched(viewer):
+        show.watched.set()
     stage.publish(show, stage.snapshot(viewer))
-    wait = PAGE_CONNECT_WAIT if viewer else CONNECT_WAIT
     try:
-        if not viewer:
+        problem, detail = await _async_shown(hass, show, cast)
+    except asyncio.CancelledError:
+        _end(stage, show)
+        raise
+    if problem:
+        _LOGGER.warning(
+            "Chat stage: %s did not show the avatars (%s); the chat %s",
+            _where(show), detail, _then(show),
+        )
+        stage.problem = problem
+        _end(stage, show)
+        return None
+    _LOGGER.info("Chat stage: %s shows %s", _where(show), " and ".join(a.name for a in cast))
+    return show
+
+
+async def _async_shown(hass: HomeAssistant, show: Show, cast: list[Actor]) -> tuple[str, str]:
+    """Open the stage where the chat is shown and wait until both avatars are connected.
+
+    ("", "") when they are; else why not, as a PROBLEM_ key and as words for the log. Each
+    step has its own limit, so a device that never opens the stage holds the chat up for
+    OPEN_WAIT only, and a card that may not watch it not at all.
+    """
+    if not show.viewer:
+        _LOGGER.debug("Chat stage: casting the stage to %s", show.speaker)
+        try:
             async with asyncio.timeout(CALL_TIMEOUT):
                 await hass.services.async_call(
                     "cast",
                     "show_lovelace_view",
-                    {"entity_id": speaker, "dashboard_path": DASHBOARD, "view_path": VIEW},
+                    {"entity_id": show.speaker, "dashboard_path": DASHBOARD, "view_path": VIEW},
                     blocking=True,
                 )
+        except TimeoutError:
+            return PROBLEM_CAST_FAILED, f"casting it took longer than {CALL_TIMEOUT:.0f} s"
+        except HomeAssistantError as err:
+            return PROBLEM_CAST_FAILED, str(err)
+        if not await _async_first(show.watched, show.refused, OPEN_WAIT):
+            return PROBLEM_NOT_OPENED, f"its card was not watching after {OPEN_WAIT:.0f} s"
+        if show.refused.is_set() and not show.watched.is_set():
+            return PROBLEM_REFUSED, "its card may not watch the stage"
+    wait = PAGE_CONNECT_WAIT if show.viewer else CONNECT_WAIT
+    try:
         async with asyncio.timeout(wait):
             await asyncio.gather(*(actor.connected.wait() for actor in cast))
-    except (HomeAssistantError, TimeoutError) as err:
-        missing = [actor.name for actor in cast if not actor.connected.is_set()]
-        _LOGGER.warning(
-            "Chat stage: %s did not show the avatars (%s); the chat %s",
-            _where(show),
-            f"{', '.join(missing)} not connected after {wait:.0f} s"
-            if isinstance(err, TimeoutError)
-            else err,
-            _then(show),
-        )
-        _end(stage, show)
-        return None
-    except asyncio.CancelledError:
-        _end(stage, show)
-        raise
-    _LOGGER.info("Chat stage: %s shows %s", _where(show), " and ".join(a.name for a in cast))
-    return show
+    except TimeoutError:
+        missing = ", ".join(actor.name for actor in cast if not actor.connected.is_set())
+        return PROBLEM_NOT_CONNECTED, f"{missing} not connected after {wait:.0f} s"
+    return "", ""
+
+
+async def _async_first(one: asyncio.Event, other: asyncio.Event, limit: float) -> bool:
+    """Wait until either is set, at most `limit` seconds. False when neither was."""
+    waits = [asyncio.ensure_future(event.wait()) for event in (one, other)]
+    try:
+        done, _ = await asyncio.wait(waits, timeout=limit, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in waits:
+            task.cancel()
+    return bool(done)
+
+
+@callback
+def card_refused(hass: HomeAssistant, user: User) -> None:
+    """A user who may not watch the stage as a cast device asked to.
+
+    Only a user Home Assistant made itself is taken for the device a chat waits for: a person
+    who opens the stage's dashboard meanwhile does not end that wait.
+    """
+    show = get_stage(hass).show
+    waiting = (
+        show is not None
+        and not show.viewer
+        and not show.watched.is_set()
+        and user.system_generated
+    )
+    # A warning while a chat waits for that card: it is why the avatars do not show.
+    _LOGGER.log(
+        logging.WARNING if waiting else logging.DEBUG,
+        "Chat stage: %s may not watch the stage as a cast device; only an administrator and "
+        "the cast integration's own user may",
+        user.name or "a user",
+    )
+    if waiting and show is not None:
+        show.refused.set()
 
 
 def _where(show: Show) -> str:
@@ -542,7 +642,7 @@ async def async_offer(hass: HomeAssistant, token: str, key: str, sdp: str) -> st
         _LOGGER.debug("Chat stage: %s has a new session %s", actor.name, session)
     actor.session = session
     actor.connected.clear()
-    _LOGGER.debug("Chat stage: %s opened session %s", actor.name, session)
+    _LOGGER.debug("Chat stage: %s offered and opened session %s", actor.name, session)
     return answer
 
 
@@ -551,6 +651,7 @@ def connected(hass: HomeAssistant, token: str, key: str, up: bool) -> None:
     """The card reports one assistant's stream connected, or lost."""
     show, actor = _current(hass, token, key)
     if up:
+        _LOGGER.debug("Chat stage: the stream of %s is connected", actor.name)
         actor.connected.set()
         return
     actor.connected.clear()

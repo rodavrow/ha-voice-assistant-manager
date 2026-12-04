@@ -7,6 +7,17 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 
 ### Fixed
 
+- **The chat stage never connected on a cast device on Home Assistant 2026.12.** A chat on a
+  Chromecast, Nest Hub or Google TV opened the stage and then waited 45 seconds before playing
+  as audio, with nothing in the log. Home Assistant 2026.12 makes its own "Home Assistant
+  Cast" user an ordinary user instead of an administrator, and the stage let only an
+  administrator watch as a cast device. The stage now also accepts that user, known by the
+  cast integration's entry.
+- **A stage that cannot be shown holds the chat up for less time, and says why.** The device
+  gets 15 seconds to open the stage and then 20 seconds to connect both avatars, where it had
+  45 seconds in all; a card that is refused ends the wait at once. The reason is shown with the
+  chat on the Chat show page and on My assistant, and is a warning in the log. Each step of
+  the stage (cast, card watching, offer, connected) is logged at debug level.
 - **A command set for later was confirmed and then refused.** "Turn off the kitchen light
   in 5 minutes" is one of Home Assistant's built-in commands. The assistant answered
   "Command will be executed in 5 minutes", but when the time came Home Assistant sent the

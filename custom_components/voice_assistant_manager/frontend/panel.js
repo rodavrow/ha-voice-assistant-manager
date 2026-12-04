@@ -2927,6 +2927,7 @@ class VoicePersonaRouterPanel extends HTMLElement {
           chat.lines.map((line) => h("li", { class: tone(line.who) }, h("span", { class: "by" }, `${line.who}:`), " ", line.text))
         ),
       chat.running && !finishing && !chat.lines.length && h("div", { class: "empty" }, this._c("waiting")),
+      chat.stage_problem && h("div", { class: "notice after" }, this._text(`error.${chat.stage_problem}`, chat.stage_problem)),
       finishing && h("div", { class: "notice after plain" }, this._c("finishing")),
       chat.ended && !finishing && h("div", { class: `notice after${fine ? " plain" : " error"}` }, this._text(`error.${chat.ended}`, chat.ended))
     );
