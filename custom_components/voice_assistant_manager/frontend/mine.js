@@ -1626,6 +1626,7 @@ class VoicePersonaRouterMine extends HTMLElement {
           chat.lines.map((line) => h("li", { class: tone(line.who) }, h("span", { class: "by" }, `${line.who}:`), " ", line.text))
         ),
       chat.running && !finishing && !chat.lines.length && h("div", { class: "empty" }, this._t("chat.waiting")),
+      chat.stage_problem && h("div", { class: "notice" }, this._text(`error.${chat.stage_problem}`, chat.stage_problem)),
       finishing && h("div", { class: "notice info" }, this._t("chat.finishing")),
       chat.ended &&
         !finishing &&

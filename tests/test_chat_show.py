@@ -1498,6 +1498,7 @@ async def test_the_state_before_any_chat(hass, show):
         "assistant_ids": [],
         "topic": "",
         "lines": [],
+        "stage_problem": "",
         "ended": "",
     }
 

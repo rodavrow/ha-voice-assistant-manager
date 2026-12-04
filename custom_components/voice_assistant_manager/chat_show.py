@@ -132,6 +132,8 @@ class ChatState(TypedDict):
     assistant_ids: list[str]
     topic: str
     lines: list[dict[str, str]]
+    # Why a chat on a cast device plays without its avatars (a stage.PROBLEM_ key), or "".
+    stage_problem: str
     ended: str
 
 
@@ -338,6 +340,7 @@ class _Chat:
     avatar_selects: list[str] = field(default_factory=list)
     # The chat shown on a cast device, with the avatars talking (stage.py), if it is.
     on_stage: stage.Show | None = None
+    stage_problem: str = ""
     # The emotion of the line being or last spoken, from its tag (emotion.py).
     line_emotion: emotion.Emotion = emotion.NEUTRAL
     # That line as its chat voice is given it: with audio tags, for a voice that takes them.
@@ -654,6 +657,7 @@ class ChatShowManager:
                 assistant_ids=[],
                 topic="",
                 lines=[],
+                stage_problem="",
                 ended="",
             )
         return ChatState(
@@ -663,6 +667,7 @@ class ChatShowManager:
             assistant_ids=list(chat.routers),
             topic=chat.topic,
             lines=[{"who": line.who, "text": line.text, "at": line.at} for line in chat.lines],
+            stage_problem=chat.stage_problem,
             ended=chat.ended,
         )
 
@@ -681,6 +686,7 @@ class ChatShowManager:
             pair = self._chat_pair(chat)
             if pair is not None:
                 chat.on_stage = await stage.async_open(self.hass, chat.speaker, pair, chat.names)
+                chat.stage_problem = stage.get_stage(self.hass).problem
             if stage.viewer_of(chat.speaker) and chat.on_stage is None:
                 # A chat on the page has nowhere else to play.
                 self._end(chat, "chat_page_not_connected")
