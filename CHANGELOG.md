@@ -49,6 +49,10 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 
 ### Changed
 
+- **Docs: filling a 16:10 screen with the avatar.** Satellite firmware with the new **Avatar fill
+  screen** switch can scale the avatar to cover the screen, instead of leaving a strip above and
+  below it on an Echo Show 8. The avatar and architecture docs say where the switch is and what it
+  crops. Voice Assistant Manager itself is unchanged.
 - **Tested on Home Assistant 2026.12.** The whole suite now runs on 2026.11.2 and on
   2026.12.0 in CI. Nothing else needed changing for 2026.12: timers set by voice are Home
   Assistant's built-in commands, and from 2026.12 a satellite keeps them in a timer list

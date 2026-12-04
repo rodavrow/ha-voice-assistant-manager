@@ -84,6 +84,10 @@ What a satellite needs: firmware with avatar mode (a display with the LiveTalkin
 
 A satellite shows the avatar only while it speaks, so between two lines of a [Chat show](chat-show.md) it would go back to its own screen. On firmware that offers a switch named **Avatar hold**, Voice Assistant Manager turns that switch on for the chat and off when the chat ends. While it is on, the avatar that spoke last stays on screen, idle, until the next one speaks. The satellite turns the switch off by itself a minute after its last announcement. Satellites without the switch are not changed, and the switch is never touched outside a chat.
 
+### Filling the screen
+
+The avatar's picture is 16:9. On a 16:10 screen, such as an Echo Show 8, a satellite shows the whole picture, so a strip of its own screen stays visible above and below. Newer firmware has a switch named **Avatar fill screen** on the satellite's device in Home Assistant, off by default. Turn it on and the avatar covers the screen: the picture is made a little larger and loses a narrow band at the left and right edges (71 of 1,280 pixels on each side on an Echo Show 8). An avatar shown in a panel over the satellite's interface keeps its whole picture. Voice Assistant Manager does not change this switch; it is yours to set per satellite, and the satellite remembers it.
+
 ### For the whole chat
 
 LiveTalking's picture stutters for a moment on every session it is running whenever a new session starts. With **Connect when woken**, each change of speaker in a chat would close one session and open another, so every line would stutter. So when a chat starts, Voice Assistant Manager connects the avatar of each assistant in the chat on the satellite showing it, and waits until each one is connected (up to 15 seconds) before the first line. They stay connected until the chat ends, however it ends, and then each goes back to its own **Avatar connection**.

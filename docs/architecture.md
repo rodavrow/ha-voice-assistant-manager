@@ -393,6 +393,8 @@ It looks for these entities per wake word, on a sub-device of the satellite whos
 
 And on the satellite's main device, optionally a switch **Avatar hold**, which keeps the avatar on screen between the lines of a chat show.
 
+Newer firmware also has a switch **Avatar fill screen** on the main device. The integration never writes it: you turn it on yourself in Home Assistant. A satellite shows the whole picture by default, which leaves a strip above and below a 16:9 avatar on a 16:10 screen such as an Echo Show 8. With the switch on, an avatar shown across the screen is scaled to cover it and cropped at the left and right edges.
+
 What the firmware has to do with them:
 
 - With avatar mode on, open a WebRTC session at the address (`/offer`), show its video and play its sound in place of the device's own speech, and report the session id.
