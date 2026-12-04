@@ -3,7 +3,7 @@
 # Development only: the checks CI runs next to the tests (see pyproject.toml).
 #   ruff check .
 #   mypy
-#   pip-audit -r requirements-test.txt
+#   pip-audit -r requirements-test.txt -r requirements-test-2026.12.txt
 -r requirements-test.txt
 ruff==0.17.6
 mypy==2.4.1

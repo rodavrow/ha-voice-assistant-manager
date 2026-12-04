@@ -15,13 +15,25 @@ concurrency:
 
 jobs:
   tests:
-    name: Tests (Docker image, with coverage)
+    name: Tests on Home Assistant ${{ matrix.home-assistant }} (Docker image, with coverage)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Home Assistant supported, and the newest the suite runs on.
+          - home-assistant: "2026.11.2"
+            requirements: requirements-test.txt
+          - home-assistant: "2026.12.0"
+            requirements: requirements-test-2026.12.txt
     steps:
       - uses: actions/checkout@v4
       - name: Build the test image
-        run: docker build -f Dockerfile.test -t voice-assistant-manager-test .
+        run: >
+          docker build -f Dockerfile.test
+          --build-arg REQUIREMENTS=${{ matrix.requirements }}
+          -t voice-assistant-manager-test .
       - name: Run the full suite
         # The image has ffmpeg, which the avatar stream tests run for real.
         run: >
@@ -46,4 +58,4 @@ jobs:
       - name: Type check
         run: mypy
       - name: Audit the pinned dependencies
-        run: pip-audit -r requirements-test.txt
+        run: pip-audit -r requirements-test.txt -r requirements-test-2026.12.txt

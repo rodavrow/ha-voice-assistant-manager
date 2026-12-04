@@ -103,7 +103,7 @@ The visitor's request never reached the main agent or its tools, so nothing coul
 
 ## What you need
 
-- **Home Assistant 2026.11 or newer.** It has only been tested on 2026.11.2. Older versions are missing parts of the conversation history API this integration uses.
+- **Home Assistant 2026.11 or newer.** It is tested on 2026.11.2 and 2026.12.0. Older versions are missing parts of the conversation history API this integration uses.
 - **A voice satellite that can tell who is speaking.** Voice Assistant Manager does not do speaker recognition itself. It reads a helper that you keep up to date with an automation (an example is included).
 - **A conversation agent** to answer the people who live here, set up the way you like it.
 - **A second conversation agent with no tools**, if you want refusals written by an AI. It must have no access to Assist or any other tool provider. Saving is refused if it can control the home, and a setup that already has such an agent sees the error on its next save. Fixed lines need no second agent.

@@ -3,6 +3,8 @@
 # Test image. Home Assistant needs Linux or macOS, so on Windows the tests run here:
 #   docker build -f Dockerfile.test -t voice-assistant-manager-test .
 #   docker run --rm -v "$PWD:/src" voice-assistant-manager-test
+# For the newest Home Assistant the suite runs on, add to the build:
+#   --build-arg REQUIREMENTS=requirements-test-2026.12.txt
 FROM python:3.14.10-slim
 
 # ffmpeg: the avatar stream's decoding is tested against the real program.
@@ -10,7 +12,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
-COPY requirements-test.txt /tmp/requirements-test.txt
+ARG REQUIREMENTS=requirements-test.txt
+COPY ${REQUIREMENTS} /tmp/requirements-test.txt
 RUN pip install --no-cache-dir -r /tmp/requirements-test.txt
 
 ENV PYTHONDONTWRITEBYTECODE=1
