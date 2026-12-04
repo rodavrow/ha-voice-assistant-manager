@@ -58,4 +58,7 @@ jobs:
       - name: Type check
         run: mypy
       - name: Audit the pinned dependencies
-        run: pip-audit -r requirements-test.txt -r requirements-test-2026.12.txt
+        # One run per file: the two Home Assistant versions cannot be installed together.
+        run: |
+          pip-audit -r requirements-test.txt
+          pip-audit -r requirements-test-2026.12.txt
