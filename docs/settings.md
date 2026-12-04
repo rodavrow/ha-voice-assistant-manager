@@ -23,6 +23,18 @@ Changes apply to the next request. No restart is needed.
 | Try built-in commands first | On by default. A request that exactly matches one of Home Assistant's own commands is carried out at once, without the main agent. Recognised speakers only. Not for the answer to a question the assistant just asked: that goes to the main agent. |
 | Leave questions and music searches to the main agent | On by default. State questions ("is the door closed") and play-music requests go to the main agent even when a built-in command matches. |
 
+### Timers and commands for later
+
+Timers are Home Assistant's own, and the built-in commands set them: "set a timer for 10 minutes", "add two minutes to the pasta timer", "cancel the timer". From Home Assistant 2026.12, a satellite that supports timers keeps them in a timer list entity, which you can show on a dashboard and use in automations. Like every built-in command, the timer commands are for recognised speakers only. The dashboard card and the timer list's actions are Home Assistant's and do not go through the assistant.
+
+"Turn off the kitchen light in 5 minutes" is a built-in command too. Home Assistant holds the command in a timer and, when that ends, sends "turn off the kitchen light" to the assistant again. Nobody is speaking at that moment, so there is no voice to match. The assistant therefore keeps, in memory, which person it accepted the command from, and carries it out as theirs when it comes back from the same satellite with the same words. Things to know:
+
+- Nothing is spoken when the command runs. Home Assistant does not play the reply.
+- A command that fails then is only reported in Home Assistant's log.
+- A restart of Home Assistant drops the timer and with it the command.
+- When the main agent sets a command for later with its own tools (Home Assistant 2026.12 gives it one for that), Home Assistant sends the command straight to the main agent when the time comes. It runs with the main agent's tools, but without this assistant: no persona and no memory.
+- A reminder is something else: it is spoken, by the right assistant, to the right person. See [Reminders](reminders.md).
+
 ## Memory
 
 | Setting | What it does |

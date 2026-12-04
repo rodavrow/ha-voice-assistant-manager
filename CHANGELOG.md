@@ -7,6 +7,14 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 
 ### Fixed
 
+- **A command set for later was confirmed and then refused.** "Turn off the kitchen light
+  in 5 minutes" is one of Home Assistant's built-in commands. The assistant answered
+  "Command will be executed in 5 minutes", but when the time came Home Assistant sent the
+  command to the assistant again, there was no voice to match, and it was refused without
+  a word. The assistant now keeps, in memory, which person it accepted such a command
+  from, and carries it out as theirs when it comes back from the same satellite with the
+  same words. Typed requests were not affected.
+
 - **The help for "Sessions the avatar server allows" named the wrong number.** LiveTalking
   takes 5 sessions when `--max_session` is not given, not 4. The setting still starts at 4.
 
@@ -41,6 +49,13 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 
 ### Changed
 
+- **Tested on Home Assistant 2026.12.** The whole suite now runs on 2026.11.2 and on
+  2026.12.0 in CI. Nothing else needed changing for 2026.12: timers set by voice are Home
+  Assistant's built-in commands, and from 2026.12 a satellite keeps them in a timer list
+  entity. See "Timers and commands for later" in `docs/settings.md`.
+- **The reminder rules tell the main agent not to use a command for later as a reminder.**
+  Home Assistant 2026.12 gives a main agent a tool that runs a command after a delay, and
+  nobody hears the answer when it runs.
 - **A photo can be taken while the avatar is listening.** A talk opened from a shortcut
   listens at once, so the **Me** and **This** buttons could not be used before speaking.
   Tapping one while the page listens now gives up that turn (nothing that was heard reaches

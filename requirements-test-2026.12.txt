@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 rodavrow
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Development only: the test harness on Home Assistant 2026.12.0, the newest version the
+# suite runs on. requirements-test.txt is the oldest one supported; CI runs both.
+pytest-homeassistant==2026.12.0
+# Requirements of Home Assistant's conversation integration in 2026.12.0.
+gazetteer-matcher==1.1.0
+hassil==3.13.1
+home-assistant-intents==2026.12.1
+# Requirements of assist_pipeline's dependencies (tts, ffmpeg).
+mutagen==1.48.1
+ha-ffmpeg==3.2.2
+# From 2026.12 assist_pipeline also sets up voice_support, which imports this.
+aiohasupervisor==0.11.0
+# Requirement of Home Assistant's local_calendar.
+ical==14.3.1
+pytest-cov==7.1.0

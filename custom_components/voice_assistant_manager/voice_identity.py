@@ -20,7 +20,7 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from . import incidents
+from . import delayed, incidents
 from .avatar import esphome_entity
 from .const import DEFAULT_MATCH_WITHIN, PERSON_SECTION, WAKE_WORD_SENSOR
 from .listening import listening_since
@@ -145,6 +145,10 @@ class VoiceIdentity:
         # helper of a device it names is neither read nor waited for.
         if user_id:
             return resolve_speaker(None, user_id, user_map, no_helper_role)
+        later = delayed.take(self.hass, self._entry.entry_id, user_input)
+        if later is not None:
+            # Their own command, back from Home Assistant's timer: nobody speaks now.
+            return later, False
         return await self._voice_speaker(user_input, advanced, user_map, no_helper_role)
 
     async def _voice_speaker(

@@ -48,7 +48,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 from homeassistant.util import ulid
 
-from . import avatar_stream, const, emotion, incidents, reply_checks, talk
+from . import avatar_stream, const, delayed, emotion, incidents, reply_checks, talk
 from . import photo as photos
 from .announce import safe_toolless_agent
 from .chat_show import get_manager
@@ -657,7 +657,7 @@ class PersonaRouter(conversation.ConversationEntity):
         return _refusal(kind, lines or [LAST_RESORT_REPLY], rule, persona, reply_agent)
 
     async def _try_built_in(
-        self, user_input: Input, log: ChatLog, local: Settings
+        self, user_input: Input, log: ChatLog, local: Settings, person: Person
     ) -> Result | None:
         """Run the request through the built-in commands, using the given history."""
         intent_filter = _leave_to_main_agent if local.get("leave_questions", True) else None
@@ -669,6 +669,7 @@ class PersonaRouter(conversation.ConversationEntity):
             _LOGGER.debug("No built-in command matched the request")
             return None
         _LOGGER.debug("A built-in command handled the request")
+        delayed.remember(self.hass, self._entry.entry_id, user_input, response, person)
         speech = speech_text(response)
         log.async_add_assistant_content_without_tools(
             conversation.AssistantContent(
@@ -711,7 +712,12 @@ class PersonaRouter(conversation.ConversationEntity):
             return handled
 
     async def _local_command(
-        self, user_input: Input, log: ChatLog | None, local: Settings, text: str
+        self,
+        user_input: Input,
+        log: ChatLog | None,
+        local: Settings,
+        text: str,
+        person: Person,
     ) -> Result | None:
         """Let Home Assistant's built-in commands handle the request, if one matches exactly.
 
@@ -725,7 +731,7 @@ class PersonaRouter(conversation.ConversationEntity):
                 user_input,
                 log,
                 text,
-                lambda turn_log: self._try_built_in(user_input, turn_log, local),
+                lambda turn_log: self._try_built_in(user_input, turn_log, local, person),
             )
         except Exception:  # noqa: BLE001 - the main agent can still answer
             _LOGGER.exception("Built-in command handling failed, asking the main agent")
@@ -1391,7 +1397,7 @@ class PersonaRouter(conversation.ConversationEntity):
             return played
         if played is None and not self._voices.answers_a_question(user_input):
             handled = await self._local_command(
-                user_input, log, self._entry.options.get("local") or {}, text
+                user_input, log, self._entry.options.get("local") or {}, text, person
             )
             if handled is not None:
                 return handled

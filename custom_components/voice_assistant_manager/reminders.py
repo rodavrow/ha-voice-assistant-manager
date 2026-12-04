@@ -424,6 +424,8 @@ def reminder_guidance(
         "Reminders:",
         f'- "Remind me/us … at/in <time>" is a reminder. Set it by calling the '
         f"{REMINDER_TOOL} tool (script.{REMINDER_TOOL}). That is the only way to set one.",
+        "- Never use a command that runs after a delay to remind someone: when it runs, "
+        "nobody hears what you answer.",
     ]
     if assistant:
         lines.append(f'- Pass assistant "{assistant}": that is your own assistant name.')
