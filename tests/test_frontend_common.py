@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from custom_components.voice_assistant_manager import favorites, mine_api
+from custom_components.voice_assistant_manager import favorites, mine_api, photo
 from custom_components.voice_assistant_manager.chat_text import LIMIT_RANGES
 
 FRONTEND = Path(__file__).parent.parent / "custom_components/voice_assistant_manager/frontend"
@@ -19,7 +19,7 @@ PAGES = ("panel.js", "mine.js")
 
 
 def exported() -> set[str]:
-    return set(re.findall(r"^export (?:const|function) (\w+)", COMMON, re.M))
+    return set(re.findall(r"^export (?:const|function|async function) (\w+)", COMMON, re.M))
 
 
 def imported_by(page: str) -> set[str]:
@@ -87,6 +87,19 @@ def test_the_chat_limits_are_the_ranges_the_chat_show_accepts():
     limits = {row["key"]: (row["min"], row["max"]) for row in constant("CHAT_LIMITS")}
 
     assert limits == LIMIT_RANGES
+
+
+def test_a_chat_photo_is_shrunk_to_under_what_the_server_takes():
+    assert constant("MAX_PHOTO_BYTES") == photo.MAX_PHOTO_BYTES
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_a_page_sends_a_chat_photo_only_when_an_assistant_can_look(page):
+    """The photo control and the start command both go by the routers' `photo`."""
+    text = (FRONTEND / page).read_text()
+
+    assert "chatPhotoField({" in text
+    assert re.search(r"\.\.\.\((?:canPhoto && form\.photo|photo) \? \{ photo", text)
 
 
 def test_the_favorite_limits_are_those_favorites_enforce():

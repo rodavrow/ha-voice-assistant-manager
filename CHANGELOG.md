@@ -31,6 +31,13 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 
 ### Added
 
+- **A chat show can be about a photo.** Under the topic on both chat forms (Voice Manager and
+  My assistant) a photo can be added, with or without a topic. An assistant's Photos agent
+  looks at it once when the chat starts, and both assistants talk about what it shows. On a
+  cast device or on "This device" the photo is shown across the screen as an intro and then
+  as a small picture for the rest of the chat. Needs an agent chosen under Assistant >
+  Avatar > Photos for one of the two assistants; the photo is not kept. See
+  [A chat about a photo](docs/chat-show.md#a-chat-about-a-photo).
 - **Ask the assistant what went wrong.** A recognised person can ask "what went wrong?" or
   "why didn't that work?" and is told what the assistant noticed in the last day: a
   refused request, a main agent that gave no answer, a reminder that was not set, an

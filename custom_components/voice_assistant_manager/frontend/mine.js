@@ -12,7 +12,7 @@ const WS = "voice_assistant_manager/me";
 const ELEMENT = "voice-assistant-manager-mine";
 
 // Shared with the other page (vam_common.js), loaded with this script's own version.
-const { h, takeEarlyProperties, PRIVATE_PREFIX, MAX_PERSONA, MAX_TITLE, MAX_FAVORITE_NAME, MAX_FAVORITE_URL, CHAT_LIMITS, CHAT_POLL_MS, CHAT_ENDED_FINE, STAGE_CARD, STAGE_BOX_STYLE, STAGE_STOP_STYLE } = await import(
+const { h, takeEarlyProperties, chatPhotoField, PRIVATE_PREFIX, MAX_PERSONA, MAX_TITLE, MAX_FAVORITE_NAME, MAX_FAVORITE_URL, CHAT_LIMITS, CHAT_POLL_MS, CHAT_ENDED_FINE, STAGE_CARD, STAGE_BOX_STYLE, STAGE_STOP_STYLE } = await import(
   new URL(`vam_common.js${new URL(import.meta.url).search}`, import.meta.url).href
 );
 
@@ -1459,6 +1459,9 @@ class VoicePersonaRouterMine extends HTMLElement {
       // "This device" unless the last chat was on a speaker that is still offered.
       speaker: offered ? last.speaker : this._here,
       topic: "",
+      // A photo the chat is to be about, kept on this page only until it is taken away.
+      photo: null,
+      photoError: "",
       // The saved limits, which the person may change for their chat.
       limits: { ...state.defaults },
     };
@@ -1483,6 +1486,8 @@ class VoicePersonaRouterMine extends HTMLElement {
     const here = form.speaker === this._here;
     const speakerKnown = here || state.speakers.some((item) => item.entity_id === form.speaker);
     const ready = !!a && !!b && a !== b && a.has_writer && b.has_writer && speakerKnown;
+    // Whether a chat of these two can be about a photo: one of them has an agent to look.
+    const canPhoto = (!!a && !!a.photo) || (!!b && !!b.photo);
     const changed = (key) => (ev) => {
       form[key] = ev.target.value;
       chat.error = "";
@@ -1585,6 +1590,22 @@ class VoicePersonaRouterMine extends HTMLElement {
         topic,
         h("div", { class: "help" }, this._t("chat.topic_help"))
       ),
+      chatPhotoField({
+        form,
+        can: canPhoto,
+        locked,
+        looking: chat.busy === "start",
+        changed: () => this._render(),
+        texts: {
+          label: this._t("chat.photo"),
+          add: this._t("chat.photo_add"),
+          remove: this._t("chat.photo_remove"),
+          help: this._t("chat.photo_help"),
+          unavailable: this._t("chat.photo_unavailable"),
+          looking: this._t("chat.photo_looking"),
+          failed: this._t("chat.photo_failed"),
+        },
+      }),
       h("div", { class: "limits-head" }, h("h3", {}, this._t("chat.limits")), h("div", { class: "help" }, this._t("chat.limits_help"))),
       h("div", { class: "limits" }, CHAT_LIMITS.map(limit)),
       listen,
@@ -1619,6 +1640,7 @@ class VoicePersonaRouterMine extends HTMLElement {
         chat.running && !finishing && h("span", { class: "live" }, this._t("chat.live"))
       ),
       h("p", { class: "intro" }, this._t(chat.running ? "chat.running" : "chat.ended", { a, b, speaker })),
+      chat.photo && h("p", { class: "intro" }, this._t("chat.photo_line")),
       chat.lines.length > 0 &&
         h(
           "ol",
@@ -1658,11 +1680,14 @@ class VoicePersonaRouterMine extends HTMLElement {
     return this._chatAct("start", async () => {
       // The page must be watching the stage before the chat is let start on it.
       if (form.speaker === this._here) await this._openStage();
+      const router = (id) => this._chat.state.routers.find((item) => item.entry_id === id);
+      const canPhoto = [router(form.a), router(form.b)].some((item) => item && item.photo);
       return this._call("chat/start", {
         a: form.a,
         b: form.b,
         speaker: form.speaker,
         topic: form.topic.trim(),
+        ...(canPhoto && form.photo ? { photo: form.photo.data } : {}),
         limits: { ...form.limits },
       });
     });

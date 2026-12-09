@@ -37,6 +37,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from . import announcement_look, avatar_chat, avatar_hold, data_keys, emotion, stage
+from . import photo as photos
 from .announce import writer_agent
 from .avatar import prepare_clip
 
@@ -131,6 +132,8 @@ class ChatState(TypedDict):
     assistants: list[str]
     assistant_ids: list[str]
     topic: str
+    # Whether the chat is about a photo. The photo itself is never sent back.
+    photo: bool
     lines: list[dict[str, str]]
     # Why a chat on a cast device plays without its avatars (a stage.PROBLEM_ key), or "".
     stage_problem: str
@@ -317,6 +320,11 @@ class _Chat:
     topic: str
     limits: ChatLimits
     started: datetime
+    # The photo the chat is about and what it shows, in words (photo.py). Both are held
+    # only while the chat runs; `about_photo` stays, for the page.
+    photo: photos.Photo | None = None
+    photo_description: str = ""
+    about_photo: bool = False
     lines: list[ChatLine] = field(default_factory=list)
     ended: str = ""
     # True while a line is being spoken, so a stop lets it finish.
@@ -369,6 +377,8 @@ class ChatShowManager:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self._chat: _Chat | None = None
+        # A chat about a photo is being let start: its photo is being looked at.
+        self._starting = False
         # Until when each speaker of an ended chat stays in it (REPLY_GRACE), kept apart
         # from the current chat so a chat elsewhere does not end it.
         self._grace: dict[str, datetime] = {}
@@ -382,13 +392,22 @@ class ChatShowManager:
         self._unwatch_wakes: CALLBACK_TYPE | None = None
 
     async def async_start(
-        self, a: str, b: str, speaker: str, topic: str, limits: ChatLimits
+        self,
+        a: str,
+        b: str,
+        speaker: str,
+        topic: str,
+        limits: ChatLimits,
+        photo: photos.Photo | None = None,
     ) -> None:
-        """Start a chat between routers `a` and `b` (entry ids) on a speaker entity.
+        """Start a chat between routers `a` and `b` (entry ids) on a speaker entity, about
+        the topic, the photo, or both.
 
         Raises ChatRefused with the reason when it cannot start.
         """
-        if self._chat is not None and self._chat.task is not None and not self._chat.task.done():
+        if self._starting or (
+            self._chat is not None and self._chat.task is not None and not self._chat.task.done()
+        ):
             raise ChatRefused("chat_running")
         if a == b:
             raise ChatRefused("chat_same_assistant")
@@ -402,14 +421,21 @@ class ChatShowManager:
                 raise ChatRefused(why)
         elif not can_speak(self.hass, speaker):
             raise ChatRefused("chat_bad_speaker")
+        topic = clean_text(topic)[:MAX_TOPIC_LENGTH]
+        described = ""
+        if photo is not None:
+            described = await self._async_described(photo, topic, (first, second))
 
         chat = _Chat(
             routers=(a, b),
             names=(assistant_display_name(first), assistant_display_name(second)),
             speaker=speaker,
-            topic=clean_text(topic)[:MAX_TOPIC_LENGTH],
+            topic=topic,
             limits=limits,
             started=dt_util.utcnow(),
+            photo=photo,
+            photo_description=described,
+            about_photo=photo is not None,
         )
         self._chat = chat
         self._watch(chat, (first, second))
@@ -418,6 +444,36 @@ class ChatShowManager:
         chat.task = self.hass.async_create_background_task(
             self._async_run(chat), name=f"{DOMAIN} chat show"
         )
+
+    async def _async_described(
+        self, photo: photos.Photo, topic: str, entries: tuple[ConfigEntry, ConfigEntry]
+    ) -> str:
+        """What the chat's photo shows, in words, from the first of the two assistants that
+        has an agent to look at photos. No other chat can start meanwhile.
+
+        Raises ChatRefused when neither has one, or when the photo could not be looked at:
+        a chat about a photo nobody saw would be about nothing.
+        """
+        looker = next(
+            (entry for entry in entries if photos.photo_state(self.hass, entry.options).ready),
+            None,
+        )
+        if looker is None:
+            raise ChatRefused("chat_photo_no_agent")
+        self._starting = True
+        try:
+            return await photos.async_describe(
+                self.hass, looker.options, photo, topic, chat=True,
+                timeout=photos.CHAT_TIMEOUT,
+            )
+        except photos.LookFailed as err:
+            _LOGGER.warning(
+                "Chat show: %s could not look at the photo (%s), so the chat was not started",
+                looker.title, err,
+            )
+            raise ChatRefused("chat_photo_not_seen") from err
+        finally:
+            self._starting = False
 
     def _watch(self, chat: _Chat, entries: tuple[ConfigEntry, ConfigEntry]) -> None:
         """Cancel the chat when either router unloads (reload, removal) or Home Assistant stops."""
@@ -656,6 +712,7 @@ class ChatShowManager:
                 assistants=[],
                 assistant_ids=[],
                 topic="",
+                photo=False,
                 lines=[],
                 stage_problem="",
                 ended="",
@@ -666,6 +723,7 @@ class ChatShowManager:
             assistants=list(chat.names),
             assistant_ids=list(chat.routers),
             topic=chat.topic,
+            photo=chat.about_photo,
             lines=[{"who": line.who, "text": line.text, "at": line.at} for line in chat.lines],
             stage_problem=chat.stage_problem,
             ended=chat.ended,
@@ -685,12 +743,17 @@ class ChatShowManager:
             # A cast device shows the avatars instead, when it can.
             pair = self._chat_pair(chat)
             if pair is not None:
-                chat.on_stage = await stage.async_open(self.hass, chat.speaker, pair, chat.names)
+                chat.on_stage = await stage.async_open(
+                    self.hass, chat.speaker, pair, chat.names, chat.photo
+                )
                 chat.stage_problem = stage.get_stage(self.hass).problem
             if stage.viewer_of(chat.speaker) and chat.on_stage is None:
                 # A chat on the page has nowhere else to play.
                 self._end(chat, "chat_page_not_connected")
                 return
+            if chat.on_stage is not None:
+                # The photo across the screen first, long enough to be looked at.
+                await stage.async_photo_intro(chat.on_stage)
             await self._async_talk(chat)
         except asyncio.CancelledError:
             self._end(chat, "chat_stopped")
@@ -699,6 +762,9 @@ class ChatShowManager:
             _LOGGER.exception("The chat show failed")
             self._end(chat, "chat_failed")
         finally:
+            # The photo and its description are not kept past the chat.
+            chat.photo = None
+            chat.photo_description = ""
             self._grace[chat.speaker] = dt_util.utcnow() + timedelta(seconds=REPLY_GRACE)
             # A task of its own: this one may be cancelled, and may not wait for a device.
             self.hass.async_create_background_task(
@@ -921,7 +987,7 @@ class ChatShowManager:
             async with asyncio.timeout(LINE_TIMEOUT):
                 result = await conversation.async_converse(
                     self.hass,
-                    text=chat_message(chat.topic, chat.lines),
+                    text=chat_message(chat.topic, chat.lines, chat.photo_description),
                     # A conversation of its own: nothing reaches the shared history.
                     conversation_id=None,
                     context=Context(),

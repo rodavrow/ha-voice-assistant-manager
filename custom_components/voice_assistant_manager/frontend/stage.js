@@ -4,7 +4,8 @@
 // The chat stage card: cast to a Google Cast device during a chat show (stage.py). It opens
 // one LiveTalking stream per assistant of the chat, through Home Assistant (the cast page is
 // on https, LiveTalking on http), shows the speaking one across the screen and the other in
-// an inset, and plays their voices from the same streams as their lips.
+// an inset, and plays their voices from the same streams as their lips. A chat about a photo
+// shows the photo across the screen until the first line, then in an inset of its own.
 //
 // The Voice Manager page uses the same card for a chat on "This device": with a `viewer` in
 // its config the card is told only of the chat that page started.
@@ -27,6 +28,12 @@ const STYLE = `
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); outline: 2px solid rgba(255, 255, 255, 0.25); }
 .actor.inset video { object-fit: cover; }
 .actor.waiting { opacity: 0.35; }
+.photo { position: absolute; display: block; background: #000;
+  transition: top 0.6s ease, left 0.6s ease, width 0.6s ease, height 0.6s ease, border-radius 0.6s ease; }
+.photo[hidden] { display: none; }
+.photo.intro { top: 0; left: 0; width: 100%; height: 100%; z-index: 3; border-radius: 0; object-fit: contain; }
+.photo.inset { top: 33%; left: 72%; width: 25%; height: 30%; z-index: 2; border-radius: 14px; object-fit: cover;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); outline: 2px solid rgba(255, 255, 255, 0.25); }
 .name { position: absolute; left: 12px; top: 10px; padding: 4px 10px; border-radius: 999px; font-size: 18px;
   background: rgba(0, 0, 0, 0.55); letter-spacing: 0.01em; }
 .main .name { left: 3%; top: 4%; font-size: 26px; }
@@ -77,10 +84,11 @@ class VamChatStageCard extends HTMLElement {
   }
 
   _render() {
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="stage"><div class="idle"></div><div class="caption"></div><button class="sound" hidden></button></div>`;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="stage"><div class="idle"></div><img class="photo" alt="" hidden><div class="caption"></div><button class="sound" hidden></button></div>`;
     this._stage = this.shadowRoot.querySelector(".stage");
     this._idle = this.shadowRoot.querySelector(".idle");
     this._caption = this.shadowRoot.querySelector(".caption");
+    this._photo = this.shadowRoot.querySelector(".photo");
     this._sound = this.shadowRoot.querySelector(".sound");
     this._sound.addEventListener("click", () => this._unmute());
   }
@@ -121,14 +129,27 @@ class VamChatStageCard extends HTMLElement {
         this._token = msg.token;
         this._active(true);
         this._captions = !!msg.captions;
+        // A chat that is already talking (the card came late) has had its intro.
+        this._showPhoto(msg.photo, !msg.speaking);
         for (const actor of msg.actors) this._open(actor);
       }
       this._show(msg.speaking || (msg.actors[0] && msg.actors[0].key), msg.text);
     } else if (msg.event === "line" && msg.token === this._token) {
+      this._photo.className = "photo inset";
       this._show(msg.speaking, msg.text);
     } else if (msg.event === "end" || msg.event === "idle") {
       if (!msg.token || msg.token === this._token) this._closeAll();
     }
+  }
+
+  /** The photo the chat is about: across the screen as an intro, else in its inset. */
+  _showPhoto(photo, intro) {
+    // Only a picture carried in the message itself: the card fetches nothing for it.
+    const shown = typeof photo === "string" && photo.startsWith("data:image/");
+    this._photo.className = intro ? "photo intro" : "photo inset";
+    if (shown) this._photo.src = photo;
+    else this._photo.removeAttribute("src");
+    this._photo.hidden = !shown;
   }
 
   _show(speaking, text) {
@@ -256,6 +277,7 @@ class VamChatStageCard extends HTMLElement {
     if (this._token) this._active(false);
     this._token = "";
     if (this._sound) this._sound.hidden = true;
+    if (this._photo) this._showPhoto("", true);
     for (const actor of this._actors.values()) {
       clearTimeout(actor.lostTimer);
       actor.pc.onconnectionstatechange = null;
