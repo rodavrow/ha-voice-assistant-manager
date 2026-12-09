@@ -305,7 +305,7 @@ Optional, for [showing the avatar a photo](avatar.md#showing-it-a-photo) in a ta
 | --- | --- |
 | An `ai_task` entity that generates data and takes attachments (its supported features include 1 and 2) | The integration calls Home Assistant's `ai_task.async_generate_data` with the photo attached and the person's question, and reads back plain text. An entity without the attachments feature is refused by Home Assistant itself. |
 | A model behind it that really sees images | An entity can declare attachments and still not pass them on. The **Test with a picture** button finds that out. |
-| An answer within 10 seconds | After that the turn goes on without the photo. |
+| An answer within 10 seconds | After that the turn goes on without the photo. A [chat show about a photo](chat-show.md#a-chat-about-a-photo) waits 30 seconds and does not start without it. |
 
 The photo reaches AI Task as a media reference: the integration is a media source that serves the one photo of the turn under a one-time token, from memory. The main agent only ever gets text, so it needs nothing for this.
 

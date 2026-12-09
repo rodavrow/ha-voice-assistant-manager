@@ -9,9 +9,6 @@ here. A talk always belongs to the user who opened it (talk.py).
 
 from __future__ import annotations
 
-import base64
-import binascii
-import time
 from collections.abc import Mapping
 from typing import Any, Final
 
@@ -112,17 +109,10 @@ async def async_keep_photo(
         if state.reason is not None:
             raise talk.TalkRefused(state.reason)
         try:
-            data = base64.b64decode(msg["data"], validate=True)
-        except (binascii.Error, ValueError) as err:
-            raise talk.TalkRefused("photo_not_a_picture") from err
-        kind = photos.image_type(data)
-        if kind is None:
-            raise talk.TalkRefused("photo_not_a_picture")
-        if len(data) > photos.MAX_PHOTO_BYTES:
-            raise talk.TalkRefused("photo_too_large")
-        talk.set_photo(
-            hass, entry.entry_id, connection.user.id, photos.Photo(data, kind, time.monotonic())
-        )
+            photo = photos.from_page(msg["data"])
+        except photos.PhotoRefused as err:
+            raise talk.TalkRefused(err.key) from err
+        talk.set_photo(hass, entry.entry_id, connection.user.id, photo)
     except talk.TalkRefused as failed:
         connection.send_result(msg["id"], refused(await error_text(hass, failed.key)))
         return

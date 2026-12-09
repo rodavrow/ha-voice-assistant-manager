@@ -246,6 +246,7 @@ async def test_state_lists_the_routers_with_their_writer_and_character(hass, pag
         "title": "Jeeves",
         "has_writer": True,
         "has_character": True,
+        "photo": False,
     }
     assert routers["Ada"]["has_writer"] is True
     assert routers["Ada"]["has_character"] is False

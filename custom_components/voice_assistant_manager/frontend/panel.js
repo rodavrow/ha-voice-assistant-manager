@@ -10,7 +10,7 @@ const WS = "voice_assistant_manager/panel";
 const ELEMENT = "voice-assistant-manager-panel";
 
 // Shared with the other page (vam_common.js), loaded with this script's own version.
-const { h, takeEarlyProperties, PRIVATE_PREFIX, CHAT_LIMITS, CHAT_POLL_MS, CHAT_ENDED_FINE, STAGE_CARD, STAGE_BOX_STYLE, STAGE_STOP_STYLE, MAX_FAVORITE_NAME, MAX_FAVORITE_URL } = await import(
+const { h, takeEarlyProperties, chatPhotoField, PRIVATE_PREFIX, CHAT_LIMITS, CHAT_POLL_MS, CHAT_ENDED_FINE, STAGE_CARD, STAGE_BOX_STYLE, STAGE_STOP_STYLE, MAX_FAVORITE_NAME, MAX_FAVORITE_URL } = await import(
   new URL(`vam_common.js${new URL(import.meta.url).search}`, import.meta.url).href
 );
 
@@ -2593,6 +2593,9 @@ class VoicePersonaRouterPanel extends HTMLElement {
       // A chat on a page was on "This device", whichever page that was.
       speaker: last.speaker.startsWith("page:") ? this._here : last.speaker,
       topic: last.topic,
+      // A photo the chat is to be about, kept on this page only until it is taken away.
+      photo: null,
+      photoError: "",
       limits: this._chatLimits(state.defaults),
     };
   }
@@ -2614,7 +2617,9 @@ class VoicePersonaRouterPanel extends HTMLElement {
         ? { entity_id: this._here, name: this._c("this_device"), here: true }
         : state.speakers.find((item) => item.entity_id === form.speaker);
     const ready = !!a && !!b && a !== b && !!speaker && a.has_writer && b.has_writer;
-    return { a, b, speaker, ready };
+    // Whether a chat of these two can be about a photo: one of them has an agent to look.
+    const photo = (!!a && !!a.photo) || (!!b && !!b.photo);
+    return { a, b, speaker, ready, photo };
   }
 
   _chatShow() {
@@ -2676,6 +2681,22 @@ class VoicePersonaRouterPanel extends HTMLElement {
           ? h("div", { class: "help below" }, this._c("voice"))
           : h("div", { class: "notice below" }, this._c("no_voice"))),
       this._field("chatshow", "topic", topic, { label: this._c("topic"), help: this._c("topic_help") }),
+      chatPhotoField({
+        form,
+        can: choice.photo,
+        locked,
+        looking: chat.busy === "start",
+        changed: () => this._render(),
+        texts: {
+          label: this._c("photo"),
+          add: this._c("photo_add"),
+          remove: this._c("photo_remove"),
+          help: this._c("photo_help"),
+          unavailable: this._c("photo_unavailable"),
+          looking: this._c("photo_looking"),
+          failed: this._c("photo_failed"),
+        },
+      }),
       h("div", { class: "limits-head" }, h("h3", {}, this._c("limits")), h("div", { class: "help" }, this._c("limits_help"))),
       h("div", { class: "limits" }, CHAT_LIMITS.map((limit) => this._chatLimitField(limit, locked))),
       choice.speaker && choice.speaker.listen && this._chatListenField(locked),
@@ -2920,6 +2941,7 @@ class VoicePersonaRouterPanel extends HTMLElement {
       ),
       h("p", { class: "intro" }, this._c(chat.running ? "running" : "ended", { a, b, speaker })),
       chat.topic && h("p", { class: "intro" }, this._c("topic_line", { topic: chat.topic })),
+      chat.photo && h("p", { class: "intro" }, this._c("photo_line")),
       chat.lines.length > 0 &&
         h(
           "ol",
@@ -2960,11 +2982,13 @@ class VoicePersonaRouterPanel extends HTMLElement {
     return this._chatAct("start", async () => {
       // The page must be watching the stage before the chat is let start on it.
       if (form.speaker === this._here) await this._openStage();
+      const photo = this._chatChoice().photo && form.photo ? form.photo.data : undefined;
       return this._call("chat/start", {
         a: form.a,
         b: form.b,
         speaker: form.speaker,
         topic: form.topic.trim(),
+        ...(photo ? { photo } : {}),
         limits: { ...form.limits },
       });
     });

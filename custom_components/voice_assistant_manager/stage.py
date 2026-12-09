@@ -42,6 +42,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from . import data_keys
+from . import photo as photos
 from .avatar import (
     CONF_AVATAR_ID,
     CONF_URL,
@@ -73,6 +74,8 @@ OPEN_WAIT = 15.0
 CONNECT_WAIT = 20.0
 # The same for the Voice Manager page.
 PAGE_CONNECT_WAIT = 20.0
+# A chat's photo is across the screen at least this long before the first line.
+PHOTO_INTRO = 5.0
 # How long the page may be away (its websocket dropped) before its chat ends.
 PAGE_GONE_AFTER = 8.0
 PAGE_POLL = 0.05
@@ -214,6 +217,16 @@ class Show:
     watched: asyncio.Event = field(default_factory=asyncio.Event)
     # A card that may not watch the stage asked to: nothing will come of waiting for it.
     refused: asyncio.Event = field(default_factory=asyncio.Event)
+    # The photo the chat is about, which the card shows; gone when the show ends.
+    photo: photos.Photo | None = None
+    # When a card first watched this chat (time.monotonic).
+    watched_at: float | None = None
+
+    def seen(self) -> None:
+        """A card that shows this chat is watching."""
+        if self.watched_at is None:
+            self.watched_at = time.monotonic()
+        self.watched.set()
 
     def client(self, hass: HomeAssistant, actor: Actor) -> LiveTalkingClient:
         return LiveTalkingClient(async_get_clientsession(hass), actor.url)
@@ -246,7 +259,7 @@ class Stage:
         show = self.show
         if show is None or show.viewer != viewer:
             return {"event": "idle"}
-        return {
+        message = {
             "event": "start",
             "token": show.token,
             "actors": [actor.public() for actor in show.actors.values()],
@@ -254,6 +267,10 @@ class Stage:
             "speaking": show.speaking,
             "text": show.text if show.captions else "",
         }
+        if show.photo is not None:
+            # Only here, to the cards that show this chat: no other message carries it.
+            message["photo"] = photos.data_url(show.photo)
+        return message
 
     def watched(self, viewer: str) -> bool:
         """Whether a card is watching as this viewer."""
@@ -264,7 +281,7 @@ class Stage:
         self._listeners[listener] = viewer
         show = self.show
         if show is not None and show.viewer == viewer:
-            show.watched.set()
+            show.seen()
         _LOGGER.debug(
             "Chat stage: %s is watching%s",
             "a page" if viewer else "a cast device's card",
@@ -356,10 +373,14 @@ def _refusal(hass: HomeAssistant, speaker: str, actors: list[Actor | None]) -> s
 
 
 async def async_open(
-    hass: HomeAssistant, speaker: str, entries: Iterable[ConfigEntry], names: Iterable[str]
+    hass: HomeAssistant,
+    speaker: str,
+    entries: Iterable[ConfigEntry],
+    names: Iterable[str],
+    photo: photos.Photo | None = None,
 ) -> Show | None:
     """Cast the stage to the speaker, or show it on the page that is the speaker, and wait
-    until both avatars are connected.
+    until both avatars are connected. A chat about a photo shows the photo there too.
 
     None when the chat is not shown there; the chat then plays as audio, or ends when its
     speaker is a page. Never raises, except when cancelled.
@@ -385,10 +406,11 @@ async def async_open(
         actors={actor.key: actor for actor in cast},
         captions=settings(hass).captions,
         viewer=viewer,
+        photo=photo,
     )
     stage.show = show
     if stage.watched(viewer):
-        show.watched.set()
+        show.seen()
     stage.publish(show, stage.snapshot(viewer))
     try:
         problem, detail = await _async_shown(hass, show, cast)
@@ -490,9 +512,20 @@ def _then(show: Show) -> str:
 
 @callback
 def _end(stage: Stage, show: Show) -> None:
+    show.photo = None
     if stage.show is show:
         stage.show = None
         stage.publish(show, {"event": "end", "token": show.token})
+
+
+async def async_photo_intro(show: Show) -> None:
+    """Wait until the chat's photo has been across the screen for PHOTO_INTRO, counted from
+    when a card first watched the chat. No wait for a chat without a photo."""
+    if show.photo is None or show.watched_at is None:
+        return
+    left = PHOTO_INTRO - (time.monotonic() - show.watched_at)
+    if left > 0:
+        await asyncio.sleep(left)
 
 
 def clip_seconds(extension: str, audio: bytes) -> float | None:

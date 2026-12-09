@@ -56,6 +56,83 @@ export const CHAT_POLL_MS = 2000;
 // Reasons a chat ends that are no failure (chat_show.py).
 export const CHAT_ENDED_FINE = ["chat_done", "chat_time_up", "chat_stopped"];
 
+// A photo a chat show is to be about (photo.py). It is shrunk here before it is sent: its
+// longest edge to CHAT_PHOTO_EDGE, as a JPEG, which stays far under photo.MAX_PHOTO_BYTES.
+export const CHAT_PHOTO_EDGE = 1280;
+export const CHAT_PHOTO_QUALITY = 0.8;
+export const MAX_PHOTO_BYTES = 1500000;
+
+/** The picture file shrunk: { data: base64 without a prefix, url: a data: URL to show it }. */
+export async function shrinkPhoto(file) {
+  const picture = await createImageBitmap(file);
+  const scale = Math.min(1, CHAT_PHOTO_EDGE / Math.max(picture.width, picture.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(picture.width * scale));
+  canvas.height = Math.max(1, Math.round(picture.height * scale));
+  canvas.getContext("2d").drawImage(picture, 0, 0, canvas.width, canvas.height);
+  const url = canvas.toDataURL("image/jpeg", CHAT_PHOTO_QUALITY);
+  const data = url.split(",", 2)[1] || "";
+  if (!url.startsWith("data:image/jpeg") || !data) throw new Error("no picture");
+  if (data.length * 0.75 > MAX_PHOTO_BYTES) throw new Error("too large");
+  return { data, url };
+}
+
+/**
+ * The photo control of a chat form: add a picture, see it, take it away again.
+ *
+ * `form.photo` holds the shrunk picture (or null) and `form.photoError` why one could not be
+ * used. `can` says whether one of the chosen assistants can look at a photo; `changed` draws
+ * the form again. `texts`: label, add, remove, help, unavailable, looking, failed ({reason}).
+ */
+export function chatPhotoField({ form, can, locked, looking, texts, changed }) {
+  const picker = h("input", {
+    type: "file",
+    accept: "image/*",
+    hidden: true,
+    onchange: async (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      try {
+        form.photo = await shrinkPhoto(file);
+        form.photoError = "";
+      } catch (err) {
+        form.photo = null;
+        form.photoError = texts.failed.replace("{reason}", (err && err.message) || String(err));
+      }
+      changed();
+    },
+  });
+  const shown = can && form.photo;
+  const thumbnail =
+    shown && h("img", { src: form.photo.url, alt: "", style: "display:block;max-width:160px;max-height:120px;border-radius:8px;" });
+  const add = h("button", { type: "button", class: "btn", disabled: locked || !can, onclick: () => picker.click() }, texts.add);
+  const remove = h(
+    "button",
+    {
+      type: "button",
+      class: "btn",
+      disabled: locked,
+      onclick: () => {
+        form.photo = null;
+        form.photoError = "";
+        changed();
+      },
+    },
+    texts.remove
+  );
+  const field = h(
+    "div",
+    { class: "field" },
+    h("label", {}, texts.label),
+    thumbnail,
+    h("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;" }, shown ? remove : add, picker),
+    h("div", { class: "help" }, !can ? texts.unavailable : looking && shown ? texts.looking : texts.help),
+    can && form.photoError && h("div", { class: "notice error", role: "alert" }, form.photoError)
+  );
+  field.dataset.key = "chat-photo";
+  return field;
+}
+
 // The stage card (stage.js) as a page shows it for a chat on "This device": over everything.
 export const STAGE_CARD = "vam-chat-stage-card";
 export const STAGE_BOX_STYLE = "position:fixed;inset:0;z-index:1000;background:#000;";

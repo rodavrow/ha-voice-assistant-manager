@@ -5,6 +5,7 @@
       "assistants": [],
       "ended": "",
       "lines": [],
+      "photo": false,
       "running": false,
       "speaker": "",
       "stage_problem": "",
@@ -22,6 +23,7 @@
         "entry_id": "<entry 1>",
         "has_character": false,
         "has_writer": false,
+        "photo": false,
         "title": "Kitchen assistant"
       }
     ],

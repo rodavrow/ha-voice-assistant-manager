@@ -759,8 +759,13 @@ async def chat_start_refusal(
     except ValueError as err:
         return await _error_text(hass, CHAT_LIMITS_INVALID, reason=str(err))
     try:
+        # A photo the chat is to be about, as the page sent it.
+        photo = photos.from_page(msg["photo"]) if msg.get("photo") else None
+    except photos.PhotoRefused as refused:
+        return await _error_text(hass, refused.key)
+    try:
         await get_manager(hass).async_start(
-            msg["a"], msg["b"], msg["speaker"], msg.get("topic", ""), limits
+            msg["a"], msg["b"], msg["speaker"], msg.get("topic", ""), limits, photo
         )
     except ChatRefused as refused:
         return await _error_text(hass, refused.key)
@@ -920,13 +925,15 @@ def shown_chat(hass: HomeAssistant) -> ChatState:
 
 
 def routers_for_chat(hass: HomeAssistant) -> list[dict[str, Any]]:
-    """Each loaded router, and whether it can write chat lines and has a character."""
+    """Each loaded router, whether it can write chat lines and has a character, and whether
+    it has an agent that can look at a photo for a chat about one."""
     return [
         {
             "entry_id": entry.entry_id,
             "title": entry.title,
             "has_writer": writer_agent(hass, entry, quiet=True) is not None,
             "has_character": bool(character_of(entry)),
+            "photo": photos.photo_state(hass, entry.options).ready,
         }
         for entry in hass.config_entries.async_entries(DOMAIN)
         if entry.state is ConfigEntryState.LOADED
@@ -1012,6 +1019,7 @@ def chat_speakers(hass: HomeAssistant) -> list[dict[str, Any]]:
         vol.Required("b"): str,
         vol.Required("speaker"): str,
         vol.Optional("topic", default=""): str,
+        vol.Optional("photo"): vol.All(str, vol.Length(min=1, max=talk_api.MAX_PHOTO_TEXT)),
         vol.Optional("limits", default=dict): dict,
     }
 )

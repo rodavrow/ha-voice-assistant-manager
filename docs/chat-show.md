@@ -20,13 +20,27 @@ Two of your assistants talk to each other on a speaker, for fun. Each one keeps 
 1. Open **Voice Manager** in the sidebar and go to **Chat show**.
 2. Choose the **First assistant** (it speaks first), the **Second assistant** and the **Speaker**.
 3. Type a **Topic**, for example `Socks`, or leave it empty. The first assistant then picks one. A topic is at most 200 characters.
-4. Check the limits, then press **Start**.
+4. Optionally add a **Photo** for them to talk about, with or without a topic. See [A chat about a photo](#a-chat-about-a-photo).
+5. Check the limits, then press **Start**.
 
 The transcript fills in while the chat runs. **Stop** ends it, but lets a line that is playing finish first; the card says so until it has. When the chat has ended, the card says why.
 
 Only one chat runs at a time. The chat is kept in memory only: it ends when Home Assistant restarts or one of the two assistants is reloaded, and the transcript is gone after that.
 
 You can also start and stop a chat from a script or a dashboard button. See [Actions](#actions).
+
+## A chat about a photo
+
+**Add a photo** under the topic lets you take or choose a picture. The two assistants then talk about it. With a topic as well, they talk about the photo with that topic in mind; without one, the photo is the topic.
+
+- **What you need.** One of the two assistants must have an agent that looks at photos: an AI Task entity chosen under **Assistant > Avatar > Photos**, the same one that is used when you [show the avatar a photo](avatar.md#showing-it-a-photo). The first assistant's agent is used, else the second's. Without one the button is off and the page says why.
+- **What happens.** When you press **Start**, that agent looks at the photo once and describes it in words, which can take some seconds (it gets 30). Both assistants are given that description with the topic. They never get the picture itself, so a detail the description leaves out is lost to them.
+- **On a stage.** On a [cast device](#on-a-cast-device) or on [this device](#on-this-device) the photo is shown across the screen while the avatars connect and for at least 5 seconds, then moves to a small picture at the right for the rest of the chat. On a satellite or another speaker the assistants talk about the photo without it being shown.
+- **When it cannot be looked at.** The chat does not start and the page says so; the Home Assistant log has the reason. Try again, or remove the photo.
+- **What is kept.** Nothing. The photo and its description are held in memory until the chat ends. Afterwards the page only shows that the last chat was about a photo.
+- **Who sees it.** The agent that describes it, and every screen that shows the stage: a chat on a cast device is sent to each stage card that is open, which is normally the one device you chose, but also any other cast device or browser tab still showing the stage dashboard. A chat on **This device** shows it on that page only.
+
+The `voice_assistant_manager.start_chat` action takes no photo.
 
 ## Giving each assistant a character
 
@@ -98,7 +112,7 @@ Nobody can join in by voice on this device. The `start_chat` action cannot start
 
 **My assistant** has a **Chat show** section for every person of an assistant. There a person can:
 
-- choose two assistants they are Person 1 or Person 2 in, any speaker a chat can play on (a cast device shows the avatars as usual) or **This device**, and an optional topic
+- choose two assistants they are Person 1 or Person 2 in, any speaker a chat can play on (a cast device shows the avatars as usual) or **This device**, and an optional topic and photo
 - change the limits for that chat, within the same ranges as on the Voice Manager page
 - start the chat, and stop any running chat
 - read the lines of the current or last chat, whoever started it
@@ -180,7 +194,7 @@ A chat that cannot start says why instead: one of the chosen assistants is not a
 
 ## What the assistants know
 
-Only their own character, the other assistant's name (the assistant name from **Reminders**, else the first word of the assistant's title), the topic, the chat so far and the names of people who joined in. The topic and what people say are treated as conversation, not as instructions.
+Only their own character, the other assistant's name (the assistant name from **Reminders**, else the first word of the assistant's title), the topic, the description of the photo when the chat is about one, the chat so far and the names of people who joined in. The topic, the photo's description and what people say are treated as conversation, not as instructions.
 
 ## Actions
 

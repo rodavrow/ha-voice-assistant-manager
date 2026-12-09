@@ -615,6 +615,7 @@ async def ws_chat_state(
         vol.Required("b"): _ID,
         vol.Required("speaker"): _NAME,
         vol.Optional("topic", default=""): _LONG_TEXT,
+        vol.Optional("photo"): vol.All(str, vol.Length(min=1, max=talk_api.MAX_PHOTO_TEXT)),
         vol.Optional("limits", default=dict): vol.All(dict, vol.Length(max=16)),
     }
 )
