@@ -36,7 +36,15 @@ from homeassistant.helpers import intent
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
-from . import announcement_look, avatar_chat, avatar_hold, data_keys, emotion, stage
+from . import (
+    announcement_look,
+    avatar_chat,
+    avatar_hold,
+    chat_record,
+    data_keys,
+    emotion,
+    stage,
+)
 from . import photo as photos
 from .announce import writer_agent
 from .avatar import prepare_clip
@@ -349,6 +357,8 @@ class _Chat:
     # The chat shown on a cast device, with the avatars talking (stage.py), if it is.
     on_stage: stage.Show | None = None
     stage_problem: str = ""
+    # The recording of this chat on the stage (chat_record.py), if it is recorded.
+    take: chat_record.Take | None = None
     # The emotion of the line being or last spoken, from its tag (emotion.py).
     line_emotion: emotion.Emotion = emotion.NEUTRAL
     # That line as its chat voice is given it: with audio tags, for a voice that takes them.
@@ -754,6 +764,12 @@ class ChatShowManager:
                 self._end(chat, "chat_page_not_connected")
                 return
             if chat.on_stage is not None:
+                try:
+                    chat.take = await chat_record.async_begin(
+                        self.hass, chat.on_stage, chat.topic, chat.started
+                    )
+                except Exception:  # noqa: BLE001 - a chat never fails for its recording
+                    _LOGGER.exception("Chat recording could not start; the chat goes on")
                 # The photo across the screen first, long enough to be looked at.
                 await stage.async_photo_intro(chat.on_stage)
             await self._async_talk(chat)
@@ -779,11 +795,24 @@ class ChatShowManager:
             )
             if chat.on_stage is not None:
                 self.hass.async_create_background_task(
-                    stage.async_close(self.hass, chat.on_stage), name=f"{DOMAIN} chat stage end"
+                    self._async_leave_stage(chat.on_stage, chat.take),
+                    name=f"{DOMAIN} chat stage end",
                 )
             for unsubscribe in chat.unsubscribe:
                 unsubscribe()
             chat.unsubscribe = []
+
+    async def _async_leave_stage(
+        self, show: stage.Show, take: chat_record.Take | None
+    ) -> None:
+        """Close the stage; a recording is stopped just before, and kept afterwards."""
+        if take is None:
+            await stage.async_close(self.hass, show)
+            return
+        await stage.async_close(
+            self.hass, show, lambda: chat_record.async_end(self.hass, show, take)
+        )
+        await chat_record.async_keep(self.hass, show, take)
 
     async def _async_talk(self, chat: _Chat) -> None:
         prepared: list[asyncio.Task[_Prepared]] = []
@@ -1089,12 +1118,14 @@ class ChatShowManager:
             return False
         chat.speaking = True
         emotion.log_face_with_clip(entry.title, chat.line_emotion, chat.line_why)
+        reply_id = chat.take.note(entry.entry_id, line) if chat.take is not None else None
         try:
             # With the clip, not /set_emotion: that would also leave the emotion pending on
             # any other session showing this avatar, such as a satellite's.
             return await stage.async_say(
                 self.hass, chat.on_stage, entry.entry_id, line, *clip,
                 timeout=play_timeout(len(line.split())), emotion=chat.line_emotion,
+                reply_id=reply_id,
             )
         finally:
             chat.speaking = False

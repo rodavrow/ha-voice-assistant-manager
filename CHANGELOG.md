@@ -41,6 +41,18 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 
 ### Added
 
+- **A chat show can be kept as a video.** Under Chat show > Recordings, switch on "Record
+  chats that are shown with their avatars". A chat on a cast device or on "This device" is
+  then recorded by LiveTalking, beside what it sends to the screen, so nothing is added to
+  the path the picture and sound take. After the chat Home Assistant fetches both avatars'
+  recordings and puts them together with ffmpeg as the screen showed them: the speaker
+  across the picture, the other in an inset, the chat's photo, and the lines as a subtitle
+  track. The video (MP4) goes to Home Assistant's media folder under `chat_shows`, and the
+  page lists the videos to download, rename, describe and delete. It needs a LiveTalking
+  that keeps recordings that can be fetched; one that does not is never asked to record.
+  People who join a chat are not heard in the video. Off until switched on. See
+  [Recording a chat](docs/chat-show.md#recording-a-chat).
+
 - **"Always connected" can be kept to the satellites you choose.** With an assistant on
   several satellites, "Always connected" held a LiveTalking session on every one of them,
   rendering all the time, which left little room for anything else. Under Assistant >

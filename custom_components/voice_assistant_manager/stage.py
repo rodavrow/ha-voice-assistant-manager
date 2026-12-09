@@ -29,7 +29,7 @@ import re
 import time
 import uuid
 import wave
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -124,6 +124,8 @@ class StageSettings:
 
     enabled: bool = True
     captions: bool = False
+    # Whether a chat shown with its avatars is recorded (chat_record.py).
+    record: bool = False
 
     @staticmethod
     def from_dict(data: Any) -> StageSettings:
@@ -132,6 +134,7 @@ class StageSettings:
         return StageSettings(
             enabled=data.get("enabled", True) is not False,
             captions=data.get("captions", False) is True,
+            record=data.get("record", False) is True,
         )
 
 
@@ -577,7 +580,7 @@ def clip_seconds(extension: str, audio: bytes) -> float | None:
 
 async def async_say(
     hass: HomeAssistant, show: Show, key: str, line: str, extension: str, audio: bytes,
-    timeout: float, emotion: str | None = None,
+    timeout: float, emotion: str | None = None, reply_id: str | None = None,
 ) -> bool:
     """Have the assistant's avatar say the line, and return once it has.
 
@@ -596,7 +599,9 @@ async def async_say(
     )
     client = show.client(hass, actor)
     try:
-        await client.async_say(actor.session, extension, audio, emotion=emotion)
+        await client.async_say(
+            actor.session, extension, audio, emotion=emotion, reply_id=reply_id
+        )
         await _async_wait_spoken(client, actor, timeout, clip_seconds(extension, audio))
     except (aiohttp.ClientError, TimeoutError, LiveTalkingError) as err:
         _LOGGER.warning(
@@ -642,12 +647,17 @@ async def _async_wait_spoken(
         await asyncio.sleep(POLL)
 
 
-async def async_close(hass: HomeAssistant, show: Show) -> None:
+async def async_close(
+    hass: HomeAssistant, show: Show, before: Callable[[], Awaitable[None]] | None = None
+) -> None:
     """End the stage a moment after the last line: the page closes its sessions, and the
-    cast stops, if the device still shows it. Never raises."""
+    cast stops, if the device still shows it. `before` is awaited while the sessions are
+    still open (a recording is stopped there); it may not raise. Never raises."""
     stage = get_stage(hass)
     try:
         await asyncio.sleep(LINGER)
+        if before is not None:
+            await before()
     finally:
         _end(stage, show)
     if show.viewer:

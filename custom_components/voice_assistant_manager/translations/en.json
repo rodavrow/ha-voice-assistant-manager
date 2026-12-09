@@ -590,7 +590,22 @@
       "stage_setup": "Set up the stage",
       "stage_setup_failed": "Could not set up the stage: {reason}",
       "stage_yaml": "Your dashboard resources are kept in YAML. Add {resource} as a module resource there, then set up the stage again.",
-      "stage_saved": "Saved."
+      "stage_saved": "Saved.",
+      "rec_heading": "Recordings",
+      "rec_intro": "A chat that is shown with its avatars, on a cast device or on this device, can be kept as a video. The avatar server records both avatars beside what it sends to the screen, and after the chat Home Assistant puts the two together as the screen showed them, which takes a few minutes. The lines are in the video as subtitles a player can switch on. People who join in are not heard in it. The videos are in Home Assistant's media folder, under chat_shows.",
+      "rec_record": "Record chats that are shown with their avatars",
+      "rec_none": "No recordings yet.",
+      "rec_working": "Recording, or putting the video together…",
+      "rec_failed": "Could not be made; Home Assistant's log says why",
+      "rec_download": "Download",
+      "rec_edit": "Rename",
+      "rec_delete": "Delete",
+      "rec_delete_ask": "Delete “{title}”? Its video is removed from the media folder.",
+      "rec_title": "Name",
+      "rec_description": "Description",
+      "rec_save": "Save",
+      "rec_cancel": "Cancel",
+      "rec_gone": "That recording is no longer there, or is still being made."
     },
     "mine": {
       "title": "My assistant",

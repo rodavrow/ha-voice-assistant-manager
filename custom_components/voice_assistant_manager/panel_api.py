@@ -25,7 +25,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.translation import async_get_translations
 
-from . import incidents, stage, talk, talk_api
+from . import incidents, recordings, recordings_api, stage, talk, talk_api
 from . import photo as photos
 from .announce import writer_agent
 from .avatar import (
@@ -1049,7 +1049,8 @@ async def ws_chat_stop(
 async def ws_chat_state(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """The chat, the saved defaults, and what the card may choose from."""
+    """The chat, the saved defaults, what the card may choose from, and the recordings."""
+    library = await recordings.async_get_library(hass)
     connection.send_result(
         msg["id"],
         {
@@ -1058,6 +1059,7 @@ async def ws_chat_state(
             "routers": routers_for_chat(hass),
             "speakers": chat_speakers(hass),
             "stage": _stage_state(hass),
+            "recordings": recordings_api.shown(library),
         },
     )
 
@@ -1068,6 +1070,7 @@ def _stage_state(hass: HomeAssistant) -> dict[str, Any]:
     return {
         "enabled": settings.enabled,
         "captions": settings.captions,
+        "record": settings.record,
         "problem": stage.setup_problem(hass),
         "dashboard": stage.DASHBOARD,
         "view": stage.VIEW,
@@ -1082,6 +1085,8 @@ def _stage_state(hass: HomeAssistant) -> dict[str, Any]:
         vol.Required("type"): f"{PREFIX}/chat/save_stage",
         vol.Required("enabled"): bool,
         vol.Required("captions"): bool,
+        # Not sent by a page from before chats could be recorded: kept as it is.
+        vol.Optional("record"): bool,
     }
 )
 @websocket_api.async_response
@@ -1090,7 +1095,12 @@ async def ws_chat_save_stage(
 ) -> None:
     """Save whether chats on cast devices show the avatars, and with captions."""
     await async_set_chat_stage(
-        hass, stage.StageSettings(enabled=msg["enabled"], captions=msg["captions"])
+        hass,
+        stage.StageSettings(
+            enabled=msg["enabled"],
+            captions=msg["captions"],
+            record=msg.get("record", stage.settings(hass).record),
+        ),
     )
     connection.send_result(msg["id"], {"ok": True, "stage": _stage_state(hass)})
 
