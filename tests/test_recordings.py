@@ -344,7 +344,7 @@ async def test_an_end_that_is_refused_raises(hass, aioclient_mock):
 
 
 async def test_a_recordings_account_file_and_removal_are_asked_by_its_id(hass, aioclient_mock):
-    aioclient_mock.get(f"{BASE}/recordings/r1", json={"state": "ready"})
+    aioclient_mock.get(f"{BASE}/recordings/r1", json={"code": 0, "data": {"state": "ready"}})
     aioclient_mock.get(f"{BASE}/recordings/r1/file", content=b"0123456789")
     aioclient_mock.delete(f"{BASE}/recordings/r1", json={"code": 0})
     pieces: list[bytes] = []
@@ -370,8 +370,14 @@ async def test_a_file_larger_than_allowed_is_given_up(hass, aioclient_mock):
         await live(hass).async_recording_file("r1", write, 9)
 
 
-async def test_an_account_that_is_no_object_is_refused(hass, aioclient_mock):
-    aioclient_mock.get(f"{BASE}/recordings/r1", json=["ready"])
+@pytest.mark.parametrize(
+    "reply",
+    [["ready"], {"state": "ready"}, {"code": -1, "data": {"state": "ready"}}, {"code": 0, "data": []}],
+)
+async def test_an_account_that_is_no_success_with_its_data_is_refused(
+    hass, aioclient_mock, reply
+):
+    aioclient_mock.get(f"{BASE}/recordings/r1", json=reply)
 
     with pytest.raises(avatar.LiveTalkingError):
         await live(hass).async_recording("r1")

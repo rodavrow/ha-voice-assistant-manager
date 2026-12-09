@@ -153,6 +153,7 @@ input[type="number"], input[type="time"] { max-width: 160px; }
 select.input { max-width: 280px; }
 textarea { min-height: 160px; resize: vertical; line-height: 1.45; }
 textarea.over { border-color: var(--vpr-error); }
+textarea.character { min-height: 110px; }
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
   outline: 2px solid var(--vpr-primary); outline-offset: 2px;
 }
@@ -1472,7 +1473,103 @@ class VoicePersonaRouterMine extends HTMLElement {
     const head = this._head("chat", this._t("chat.lede"));
     const failed = chat.loadError && h("div", { class: "notice error", role: "alert" }, this._t("failed", { reason: chat.loadError }));
     if (!chat.state) return [head, failed || h("div", { class: "empty" }, this._t("chat.loading"))];
-    return [head, failed, this._chatSetup(), this._chatTranscript()];
+    return [head, failed, this._chatSetup(), this._chatCharacters(), this._chatTranscript()];
+  }
+
+  /** How each of the person's assistants behaves in a chat: a text per assistant, saved alone. */
+  _chatCharacters() {
+    const chat = this._chat;
+    const { state } = chat;
+    const max = state.character_max;
+    if (!max || !state.routers.length) return null;
+    const drafts = (chat.characters = chat.characters || {});
+    const locked = !!chat.busy;
+    const one = (router) => {
+      const id = `chat-character-${router.entry_id}`;
+      const saved = router.character || "";
+      const text = drafts[router.entry_id] === undefined ? saved : drafts[router.entry_id];
+      // In a chat right now: its character is saved when the chat has ended.
+      const inChat = state.chat.running && state.chat.assistant_ids.includes(router.entry_id);
+      const state_of = (now) => {
+        const over = now.trim().length > max;
+        return { over, same: now.trim() === saved.trim() };
+      };
+      const first = state_of(text);
+      const count = h(
+        "div",
+        { class: `help${first.over ? " bad" : ""}`, "aria-live": "polite" },
+        first.over ? this._text("error.chat_character_too_long") : this._t("persona.count", { count: text.length, max })
+      );
+      const save = h(
+        "button",
+        {
+          class: "btn primary small",
+          disabled: locked || inChat || first.over || first.same,
+          onclick: () => this._saveCharacter(router),
+        },
+        chat.busy === `character:${router.entry_id}` ? this._t("persona.saving") : this._t("chat.character_save")
+      );
+      const area = h("textarea", {
+        id,
+        class: `character${first.over ? " over" : ""}`,
+        value: text,
+        placeholder: this._t("chat.character_placeholder"),
+        oninput: (ev) => {
+          drafts[router.entry_id] = ev.target.value;
+          const now = state_of(ev.target.value);
+          ev.target.classList.toggle("over", now.over);
+          count.className = `help${now.over ? " bad" : ""}`;
+          count.textContent = now.over
+            ? this._text("error.chat_character_too_long")
+            : this._t("persona.count", { count: ev.target.value.length, max });
+          save.disabled = !!chat.busy || inChat || now.over || now.same;
+        },
+      });
+      area.dataset.key = id;
+      return h(
+        "div",
+        { class: "field" },
+        h("label", { for: id }, router.title),
+        area,
+        count,
+        inChat && h("div", { class: "help" }, this._text("error.mine_character_chat_running")),
+        chat.characterError && chat.characterFor === router.entry_id && h("div", { class: "problem", role: "alert" }, chat.characterError),
+        h("div", { class: "row-actions" }, save)
+      );
+    };
+    return h(
+      "div",
+      { class: "card" },
+      h("h3", {}, this._t("chat.characters")),
+      h("p", { class: "intro" }, this._t("chat.characters_help")),
+      state.routers.map(one)
+    );
+  }
+
+  async _saveCharacter(router) {
+    const chat = this._chat;
+    if (chat.busy) return;
+    const entryId = router.entry_id;
+    const character = chat.characters[entryId];
+    if (character === undefined) return;
+    chat.busy = `character:${entryId}`;
+    chat.characterError = "";
+    chat.characterFor = entryId;
+    this._render();
+    try {
+      const result = await this._call("chat/save_character", { entry_id: entryId, character });
+      if (result.ok) {
+        delete chat.characters[entryId];
+        this._toast(this._t("chat.character_saved"));
+      } else {
+        chat.characterError = refusal(result);
+      }
+    } catch (err) {
+      chat.characterError = this._t("failed", { reason: reason(err) });
+    }
+    chat.busy = "";
+    this._render();
+    this._loadChat();
   }
 
   _chatSetup() {

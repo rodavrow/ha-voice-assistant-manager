@@ -141,6 +141,9 @@ Nobody can join in by voice on this device. The `start_chat` action cannot start
 - change the limits for that chat, within the same ranges as on the Voice Manager page
 - start the chat, and stop any running chat
 - read the lines of the current or last chat, whoever started it
+- change the **character** each of those assistants has in a chat, under **Characters**: the same text as **Character for chats** in the assistant's settings, up to 2000 characters
+
+An assistant has one character, so both of its people see and can change the same text. It cannot be changed while that assistant is in a chat. Nothing else of the assistant's chat settings, such as its chat voice, can be changed there.
 
 The limits start at the ones saved on the Voice Manager page. Saving limits, and setting up the stage for cast devices, stay there. Someone who is in no assistant is offered nothing.
 

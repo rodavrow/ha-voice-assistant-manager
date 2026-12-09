@@ -223,3 +223,142 @@ async def test_the_page_showing_a_chat_is_not_named_to_anyone(
 
     assert (await admin.receive_json())["result"]["chat"]["speaker"] == "page:"
     assert (await mine.ok("chat/state"))["chat"]["speaker"] == "page:"
+
+
+# The character an assistant has in a chat
+
+
+# What the show's fixture gives Jeeves.
+BUTLER = "A dry, put-upon butler."
+
+
+def character(entry: MockConfigEntry) -> str:
+    return str((entry.options.get("chat") or {}).get("character") or "")
+
+
+async def test_a_person_sees_the_chat_characters_of_their_own_assistants(
+    hass: HomeAssistant, mine: Mine, show: Any, linked: None
+) -> None:
+    options = {**show.jeeves.options, "chat": {"character": "A weary butler."}}
+    hass.config_entries.async_update_entry(show.jeeves, options=options)
+    await hass.async_block_till_done()
+
+    state = await mine.ok("chat/state")
+
+    assert {r["title"]: r["character"] for r in state["routers"]} == {
+        "Jeeves": "A weary butler.", "Ada": ""
+    }
+    assert state["character_max"] == 2000
+
+
+async def test_a_person_changes_the_chat_character_of_their_assistant_and_nothing_else(
+    hass: HomeAssistant, mine: Mine, show: Any, linked: None
+) -> None:
+    before = dict(show.jeeves.options)
+
+    answer = await mine.ok(
+        "chat/save_character", entry_id=show.jeeves.entry_id, character="  A weary butler.\n"
+    )
+    await hass.async_block_till_done()
+
+    assert answer == {"ok": True}
+    assert character(show.jeeves) == "A weary butler."
+    assert {k: v for k, v in show.jeeves.options.items() if k != "chat"} == {
+        k: v for k, v in before.items() if k != "chat"
+    }
+    assert character(show.ada) == ""
+
+
+async def test_the_saved_character_is_what_the_assistant_chats_with(
+    hass: HomeAssistant, mine: Mine, show: Any, linked: None
+) -> None:
+    from custom_components.voice_assistant_manager.chat_show import character_of  # noqa: PLC0415
+
+    await mine.ok("chat/save_character", entry_id=show.ada.entry_id, character="Cheerful.")
+    await hass.async_block_till_done()
+
+    assert character_of(hass.config_entries.async_get_entry(show.ada.entry_id)) == "Cheerful."
+
+
+async def test_a_character_can_be_emptied(
+    hass: HomeAssistant, mine: Mine, show: Any, linked: None
+) -> None:
+    await mine.ok("chat/save_character", entry_id=show.jeeves.entry_id, character="A butler.")
+    await mine.ok("chat/save_character", entry_id=show.jeeves.entry_id, character="   ")
+    await hass.async_block_till_done()
+
+    assert character(show.jeeves) == ""
+
+
+async def test_a_person_cannot_change_the_character_of_someone_elses_assistant(
+    hass: HomeAssistant, mine: Mine, show: Any, hass_read_only_user: MockUser
+) -> None:
+    await link(hass, show.jeeves, hass_read_only_user)
+
+    said = await mine.refused(
+        "chat/save_character", entry_id=show.ada.entry_id, character="Mine now."
+    )
+
+    assert said == NOT_YOURS
+    assert character(show.ada) == ""
+
+
+async def test_someone_who_is_in_no_assistant_cannot_change_a_character(
+    hass: HomeAssistant, mine: Mine, show: Any
+) -> None:
+    said = await mine.refused(
+        "chat/save_character", entry_id=show.jeeves.entry_id, character="Mine now."
+    )
+
+    assert said == NOT_YOURS
+    assert character(show.jeeves) == BUTLER
+
+
+async def test_a_character_that_is_too_long_is_refused(
+    hass: HomeAssistant, mine: Mine, show: Any, linked: None
+) -> None:
+    said = await mine.refused(
+        "chat/save_character", entry_id=show.jeeves.entry_id, character="x" * 2001
+    )
+
+    assert "2000 characters" in said
+    assert character(show.jeeves) == BUTLER
+    assert await mine.ok(
+        "chat/save_character", entry_id=show.jeeves.entry_id, character="x" * 2000
+    ) == {"ok": True}
+
+
+async def test_a_character_is_not_changed_while_its_assistant_is_in_a_chat(
+    hass: HomeAssistant, mine: Mine, show: Any, linked: None
+) -> None:
+    playing, release = gate(show)
+    await mine.ok("chat/start", **start(show))
+    await playing.wait()
+
+    said = await mine.refused(
+        "chat/save_character", entry_id=show.jeeves.entry_id, character="Changed."
+    )
+    release.set()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert "in a chat right now" in said
+    assert character(show.jeeves) == BUTLER
+    assert await mine.ok(
+        "chat/save_character", entry_id=show.jeeves.entry_id, character="Changed."
+    ) == {"ok": True}
+
+
+async def test_a_character_is_not_saved_while_an_administrator_has_settings_to_fix(
+    hass: HomeAssistant, mine: Mine, show: Any, linked: None
+) -> None:
+    with patch(
+        "custom_components.voice_assistant_manager.mine_api.settings_error",
+        return_value="writer_invalid",
+    ):
+        said = await mine.refused(
+            "chat/save_character", entry_id=show.jeeves.entry_id, character="A butler."
+        )
+
+    assert "administrator" in said
+    assert "character" in said
+    assert character(show.jeeves) == BUTLER

@@ -10,6 +10,7 @@
   ],
   "websocket_commands": [
     "voice_assistant_manager/me/add_reminder",
+    "voice_assistant_manager/me/chat/save_character",
     "voice_assistant_manager/me/chat/start",
     "voice_assistant_manager/me/chat/state",
     "voice_assistant_manager/me/chat/stop",
