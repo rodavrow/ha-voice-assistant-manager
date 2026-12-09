@@ -1242,8 +1242,10 @@ class VoicePersonaRouterPanel extends HTMLElement {
             ["on_wake", "Connect when woken"],
             ["always", "Always connected"],
           ],
-          { fallback: "on_wake" }
-        )
+          { fallback: "on_wake", redraw: true }
+        ),
+        this._value("advanced", "avatar_connection") === "always" &&
+          this._entitiesField("advanced", "avatar_connected_on", "assist_satellite")
       ),
     ];
   }

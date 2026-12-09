@@ -68,6 +68,9 @@ CONF_STREAM = "avatar_stream"
 # The connection setting under Advanced, and the option the device's select offers for it.
 CONNECTION_OPTIONS = {"always": "Always connected", "on_wake": "Connect when woken"}
 DEFAULT_CONNECTION = "on_wake"
+# The setting under Advanced that narrows "Always connected" to some satellites: their
+# assist_satellite entity ids. Empty or missing: every satellite that uses the assistant.
+CONF_CONNECTED_ON = "avatar_connected_on"
 CALL_TIMEOUT = 5.0
 RECHECK = timedelta(minutes=1)
 _DATA = data_keys.AVATAR_DEVICES
@@ -124,8 +127,13 @@ class SlotEntities:
     fed: str | None = None
 
 
-def wish_for(entry: ConfigEntry | None) -> SlotWish:
-    """The wish for a slot whose wake word uses this assistant (None: no assistant)."""
+def wish_for(entry: ConfigEntry | None, satellite: str | None = None) -> SlotWish:
+    """The wish for a slot whose wake word uses this assistant (None: no assistant).
+
+    With "Always connected" kept to some satellites (CONF_CONNECTED_ON), a `satellite` that
+    is not one of them connects when woken. Each open connection is a LiveTalking session
+    that renders all the time, and a server has room for only a few.
+    """
     if entry is None:
         return SlotWish.off()
     avatar = enabled_avatar(entry)
@@ -133,6 +141,9 @@ def wish_for(entry: ConfigEntry | None) -> SlotWish:
         return SlotWish.off()
     advanced = entry.options.get("advanced") or {}
     connection = advanced.get("avatar_connection") or DEFAULT_CONNECTION
+    kept_to = connected_on(entry)
+    if kept_to and satellite not in kept_to:
+        connection = DEFAULT_CONNECTION
     return SlotWish(
         on=True,
         url=str(avatar[CONF_URL]),
@@ -140,6 +151,14 @@ def wish_for(entry: ConfigEntry | None) -> SlotWish:
         connection=CONNECTION_OPTIONS.get(connection, CONNECTION_OPTIONS[DEFAULT_CONNECTION]),
         fed=advanced.get(CONF_STREAM) is not False,
     )
+
+
+def connected_on(entry: ConfigEntry) -> frozenset[str]:
+    """The satellites "Always connected" is kept to; empty when it is for all of them."""
+    saved = (entry.options.get("advanced") or {}).get(CONF_CONNECTED_ON)
+    if not isinstance(saved, list):
+        return frozenset()
+    return frozenset(item for item in saved if isinstance(item, str) and item)
 
 
 def satellite_slots(hass: HomeAssistant) -> dict[str, dict[int, str | None]]:
@@ -310,7 +329,7 @@ async def async_reconcile(hass: HomeAssistant) -> None:
                     satellite, slot,
                 )
                 continue  # Not ours: avatar mode set by hand for another assistant stays.
-            wish = wish_for(entry)
+            wish = wish_for(entry, satellite)
             if wish.on and connection_held(hass, entities.connection):
                 wish = replace(wish, connection=CONNECTION_OPTIONS["always"])
             _LOGGER.debug(

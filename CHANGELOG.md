@@ -7,6 +7,16 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 
 ### Fixed
 
+- **A chat show or a talk could push the avatar server past what it can render.** Voice
+  Assistant Manager counted only the sessions it knew of. A session stays on LiveTalking for
+  up to half a minute after its page or TV closed it, so a chat started right after another
+  opened two more on top of the old pair, the server fell behind real time (stuttering
+  sound, lips out of step, the avatars changing before a line was heard) and could stop
+  answering. Before a chat's stage or a talk opens, LiveTalking is now asked how many
+  sessions it holds, and those count against "Sessions the avatar server allows". With no
+  room, a chat on a page or a talk is refused with the reason, and a chat on a cast device
+  plays as audio. A LiveTalking that does not say is judged as before.
+
 - **The chat stage never connected on a cast device on Home Assistant 2026.12.** A chat on a
   Chromecast, Nest Hub or Google TV opened the stage and then waited 45 seconds before playing
   as audio, with nothing in the log. Home Assistant 2026.12 makes its own "Home Assistant
@@ -31,6 +41,11 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 
 ### Added
 
+- **"Always connected" can be kept to the satellites you choose.** With an assistant on
+  several satellites, "Always connected" held a LiveTalking session on every one of them,
+  rendering all the time, which left little room for anything else. Under Assistant >
+  Advanced, "Always connected on" now lists the satellites that keep the avatar connected;
+  the others connect when woken. Empty means every satellite, as before.
 - **A chat show can be about a photo.** Under the topic on both chat forms (Voice Manager and
   My assistant) a photo can be added, with or without a topic. An assistant's Photos agent
   looks at it once when the chat starts, and both assistants talk about what it shows. On a

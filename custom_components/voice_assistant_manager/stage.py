@@ -49,6 +49,7 @@ from .avatar import (
     STAGE_DATA,
     LiveTalkingClient,
     LiveTalkingError,
+    async_live_room,
     enabled_avatar,
     max_sessions,
     normalize_url,
@@ -327,6 +328,14 @@ def _room(hass: HomeAssistant) -> int:
     return max_sessions(hass) - len(present_device_sessions(hass)) - len(talk_sessions(hass))
 
 
+async def async_page_full(hass: HomeAssistant, entries: Iterable[ConfigEntry]) -> bool:
+    """Whether LiveTalking reports too few free sessions for a chat's two avatars on a
+    page. False when it does not say."""
+    actors = [_actor(entry, entry.title) for entry in entries]
+    room = await async_live_room(hass, [actor.url for actor in actors if actor])
+    return room is not None and room < len(actors)
+
+
 def page_refusal(hass: HomeAssistant, speaker: str, entries: Iterable[ConfigEntry]) -> str:
     """Why a chat cannot be shown by the page that is its speaker, as an error key, or "".
 
@@ -400,6 +409,16 @@ async def async_open(
         )
         return None
     cast = [actor for actor in actors if actor is not None]
+    if not viewer:
+        # A page was asked before its chat started (chat_show), so the person was told.
+        live = await async_live_room(hass, [actor.url for actor in cast])
+        if live is not None and live < len(cast):
+            _LOGGER.warning(
+                "Chat stage: not shown on %s, LiveTalking has room for %d sessions and %d "
+                "are free; the chat plays as audio",
+                speaker, max_sessions(hass), max(live, 0),
+            )
+            return None
     show = Show(
         token=uuid.uuid4().hex,
         speaker=speaker,

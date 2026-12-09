@@ -225,3 +225,45 @@ async def test_an_unknown_avatar_session_lifetime_is_refused(hass, page):
 
     assert result["ok"] is False
     assert "avatar_connection" not in entry.options["advanced"]
+
+
+async def test_the_satellites_that_stay_connected_are_saved_under_advanced(hass, page):
+    entry = await add_router(hass)
+    settings = (await page.router(entry))["settings"]
+    settings["advanced"] = {
+        **settings["advanced"],
+        "avatar_connection": "always",
+        "avatar_connected_on": ["assist_satellite.kitchen_satellite"],
+    }
+
+    result = await page.ok("save_settings", entry_id=entry.entry_id, settings=settings)
+
+    assert result["ok"] is True
+    assert entry.options["advanced"]["avatar_connected_on"] == [
+        "assist_satellite.kitchen_satellite"
+    ]
+    assert result["router"]["settings"]["advanced"]["avatar_connected_on"] == [
+        "assist_satellite.kitchen_satellite"
+    ]
+
+
+async def test_no_chosen_satellite_can_be_saved(hass, page):
+    entry = await add_router(hass)
+    settings = (await page.router(entry))["settings"]
+    settings["advanced"] = {**settings["advanced"], "avatar_connected_on": []}
+
+    result = await page.ok("save_settings", entry_id=entry.entry_id, settings=settings)
+
+    assert result["ok"] is True
+    assert not entry.options["advanced"].get("avatar_connected_on")
+
+
+async def test_something_that_is_not_a_satellite_is_not_saved(hass, page):
+    entry = await add_router(hass)
+    settings = (await page.router(entry))["settings"]
+    settings["advanced"] = {**settings["advanced"], "avatar_connected_on": ["light.kitchen"]}
+
+    result = await page.ok("save_settings", entry_id=entry.entry_id, settings=settings)
+
+    assert result["ok"] is False
+    assert "avatar_connected_on" not in entry.options["advanced"]

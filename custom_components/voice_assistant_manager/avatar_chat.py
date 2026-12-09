@@ -69,7 +69,7 @@ def _participants(
         if entry_id not in wanted:
             continue
         entry = hass.config_entries.async_get_entry(entry_id)
-        wish = avatar_devices.wish_for(entry)
+        wish = avatar_devices.wish_for(entry, satellite)
         entities = avatar_devices.slot_entities(hass, satellite, slot)
         title = entry.title if entry is not None else entry_id
         if not wish.on or entities is None or entities.connection is None:
