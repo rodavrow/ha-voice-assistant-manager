@@ -25,5 +25,5 @@
   "integration_type": "service",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/rodavrow/ha-voice-assistant-manager/issues",
-  "version": "1.0.1b8"
+  "version": "1.0.1b9"
 }
