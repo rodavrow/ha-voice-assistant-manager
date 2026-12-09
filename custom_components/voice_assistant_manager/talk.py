@@ -32,6 +32,7 @@ from .avatar import (
     CONF_URL,
     LiveTalkingClient,
     LiveTalkingError,
+    async_live_room,
     enabled_avatar,
     max_sessions,
     normalize_url,
@@ -92,6 +93,10 @@ async def async_open(hass: HomeAssistant, entry: ConfigEntry, user_id: str, sdp:
     others = sessions(hass) - ({current.session} if current else set())
     taken = len(present_device_sessions(hass)) + len(stage_sessions(hass)) + len(others)
     if taken >= max_sessions(hass):
+        raise TalkRefused("talk_no_room")
+    live = await async_live_room(hass, [url])
+    # The session this talk replaces is still counted there.
+    if live is not None and live + (1 if current else 0) < 1:
         raise TalkRefused("talk_no_room")
     client = LiveTalkingClient(async_get_clientsession(hass), url)
     try:

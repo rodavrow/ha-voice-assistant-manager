@@ -14,8 +14,8 @@ import io
 import json
 import logging
 import wave
-from collections.abc import Callable, Mapping
-from typing import Any, TypeGuard
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any, Final, TypeGuard
 from urllib.parse import urlsplit
 
 import aiohttp
@@ -82,6 +82,32 @@ def max_sessions(hass: HomeAssistant) -> int:
     panel = hass.data.get(DOMAIN, {}).get(data_keys.PANEL)
     saved = getattr(panel, "avatar_sessions", None)
     return saved if is_max_sessions(saved) else DEFAULT_MAX_SESSIONS
+
+
+# LiveTalking gets this long to say how many sessions it holds, before another is opened.
+ROOM_TIMEOUT: Final = 3.0
+
+
+async def async_live_room(hass: HomeAssistant, urls: Iterable[str]) -> int | None:
+    """How many sessions are free going by what LiveTalking itself reports, or None when it
+    does not say (an older LiveTalking, or one that does not answer in ROOM_TIMEOUT).
+
+    The other counts here are of the sessions Home Assistant knows of. LiveTalking may hold
+    more: a session stays there for up to half a minute after its page or cast device
+    closed it, so the pair of a chat that has just ended still takes room, as does anything
+    opened from elsewhere.
+    With several servers, the fullest one decides.
+    """
+    taken = 0
+    for url in set(urls):
+        client = LiveTalkingClient(async_get_clientsession(hass), url)
+        try:
+            async with asyncio.timeout(ROOM_TIMEOUT):
+                taken = max(taken, await client.async_session_count())
+        except Exception as err:  # noqa: BLE001 - the room is then judged as before
+            _LOGGER.debug("LiveTalking did not say how full it is (%r)", err)
+            return None
+    return max_sessions(hass) - taken
 
 
 def stage_sessions(hass: HomeAssistant) -> frozenset[str]:
@@ -362,6 +388,10 @@ class LiveTalkingClient:
         if not isinstance(payload, dict):
             raise LiveTalkingError(f"{path} reply is not an object")
         return payload
+
+    async def async_session_count(self) -> int:
+        """How many sessions LiveTalking holds right now, whoever opened them."""
+        return len(await self._async_sessions())
 
     async def _async_sessions(self) -> list[tuple[str, str]]:
         async with self._session.get(

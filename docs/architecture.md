@@ -365,7 +365,7 @@ The interface in full. A renderer other than LiveTalking has to answer these the
 
 Other things the integration relies on:
 
-- **Sessions.** A session starts with an offer and ends when its viewer disconnects. The integration never closes one. It counts them against the number set as **Sessions the avatar server allows** on the Voice Manager page, 4 unless changed: see [How many sessions the server allows](avatar.md#how-many-sessions-the-server-allows).
+- **Sessions.** A session starts with an offer and ends when its viewer disconnects. The integration never closes one. It counts the ones it knows of, and before a stage or a talk opens also the ones LiveTalking itself reports (`/api/admin/sessions`), against the number set as **Sessions the avatar server allows** on the Voice Manager page, 4 unless changed: see [How many sessions the server allows](avatar.md#how-many-sessions-the-server-allows).
 - **Media goes direct.** Only the offer and the answer pass through Home Assistant. Video and sound flow straight from the renderer to the viewing device, so that device must be able to reach the renderer on your network.
 - **Emotions.** The emotion set with `/set_emotion` applies to the next speech of that avatar id. The renderer needs its own animation per emotion, or it shows neutral.
 - **Home Assistant needs ffmpeg** for streaming (level 3), to decode the engine's audio to PCM.
@@ -386,7 +386,7 @@ It looks for these entities per wake word, on a sub-device of the satellite whos
 | switch **Avatar mode** | Turns it on for a wake word whose assistant has an avatar that is on, and off for one whose assistant is one of these without an avatar. A wake word that uses some other agent is left alone, unless this integration switched its avatar mode on. | Required |
 | text **Avatar URL** | Writes the renderer's address | Required |
 | text **Avatar ID** | Writes the avatar to ask the renderer for | Optional; without an avatar id no emotion is sent |
-| select **Avatar connection** | Writes `Always connected` or `Connect when woken`; holds it at always connected during a chat show | Optional |
+| select **Avatar connection** | Writes `Always connected` or `Connect when woken` (always connected only for the satellites chosen under "Always connected on", when some are); holds it at always connected during a chat show | Optional |
 | sensor **Avatar session** | Reads the device's session id at the renderer | Needed for streaming, and to keep the copy of a clip away from the device's own session |
 | sensor **Avatar state** | Reads `off`, `connecting`, `connected` or `failed`, to wait for a chat's avatars | Optional |
 | switch **Avatar fed by Home Assistant** | Turns it on when replies are streamed: the device then takes its speech from the session instead of uploading the clip itself | Needed for streaming |

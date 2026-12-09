@@ -410,6 +410,11 @@ def settings_schema(current: Settings, users: Choices) -> vol.Schema:
                                 ("always", "Always connected"),
                             ]
                         ),
+                        _opt("avatar_connected_on", advanced): selector.EntitySelector(
+                            selector.EntitySelectorConfig(
+                                domain="assist_satellite", multiple=True
+                            )
+                        ),
                     }
                 ),
                 {"collapsed": True},

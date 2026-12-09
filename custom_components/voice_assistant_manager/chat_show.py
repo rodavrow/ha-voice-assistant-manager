@@ -419,6 +419,8 @@ class ChatShowManager:
         if stage.viewer_of(speaker):
             if why := stage.page_refusal(self.hass, speaker, (first, second)):
                 raise ChatRefused(why)
+            if await stage.async_page_full(self.hass, (first, second)):
+                raise ChatRefused("chat_page_no_room")
         elif not can_speak(self.hass, speaker):
             raise ChatRefused("chat_bad_speaker")
         topic = clean_text(topic)[:MAX_TOPIC_LENGTH]

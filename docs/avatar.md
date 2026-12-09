@@ -43,7 +43,7 @@ To change anything later, press **Change** next to the avatar in the **Avatar** 
 
 ### How many sessions the server allows
 
-LiveTalking makes one session for each viewer and refuses one past its `--max_session`, which is 5 unless the server was started with another number. Voice Assistant Manager does not ask the server what it takes. It counts the sessions itself and goes by **Sessions the avatar server allows**, at the bottom of the **Avatar** card on the Voice Manager page. That number starts at 4, one under the server's own, is the same for every assistant and saves by itself.
+LiveTalking makes one session for each viewer and refuses one past its `--max_session`, which is 5 unless the server was started with another number. Voice Assistant Manager does not ask the server what number it takes. It counts the sessions it knows of and goes by **Sessions the avatar server allows**, at the bottom of the **Avatar** card on the Voice Manager page. That number starts at 4, one under the server's own, is the same for every assistant and saves by itself. Before it opens a chat's stage or a talk it also asks LiveTalking how many sessions it holds right now, and counts those against the same number: a session stays on the server for up to half a minute after its page or TV closed it, so a chat started right after another may be refused for a moment. A LiveTalking that does not answer that question is judged by the first count alone.
 
 Set it to the `--max_session` of your server. What counts toward it:
 
@@ -73,6 +73,7 @@ Voice Assistant Manager switches this for you. For every satellite whose wake wo
 - **Avatar connection** under **Assistant > Advanced**:
   - **Connect when woken** (the default) connects to LiveTalking when the satellite wakes. The avatar shows about a second later; until then the normal look is shown.
   - **Always connected** keeps a LiveTalking session open per satellite, so the avatar is there at once. A [Chat show](chat-show.md) keeps its assistants connected for the chat whichever you choose (see [For the whole chat](#for-the-whole-chat)).
+  - **Always connected on** (shown with Always connected) keeps that to the satellites you choose; the others connect when woken. Use it when an assistant is on many satellites: every open connection is a session LiveTalking renders all the time, whether or not anyone looks, and a server that falls behind gives late, stuttering sound and picture on every device. As a guide, one GPU kept up with five or six sessions and not with seven. A chat show on a TV or on "This device" needs two free sessions, and talking to an avatar from a page needs one.
 - **The satellite sends its own speech to LiveTalking**, for its own session only, so two satellites never speak each other's replies. The copy for other viewers, such as the LiveTalking page, skips the satellites' sessions.
 - **Announcements and Chat show lines** go through the avatar when the satellite's own **Animate announcements** switch is on. When it is off, they play as before.
 - **Speech the satellite plays as a media player** (for example `tts.speak` to its media player) stays as before, with the normal animation.
