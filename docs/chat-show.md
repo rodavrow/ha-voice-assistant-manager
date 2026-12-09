@@ -90,6 +90,31 @@ On a Nest Hub, a Chromecast or a Google TV, a chat can show the assistants' avat
 
 A speaker group of cast devices plays audio only.
 
+## Recording a chat
+
+A chat that is shown with its avatars, on a cast device or on this device, can be kept as a video. Switch on **Record chats that are shown with their avatars** under **Recordings** on the Chat show page. It is off until you switch it on.
+
+**How it is made.** Nothing is taken from the stream on its way to the screen. LiveTalking records each of the two avatars itself, beside what it sends, from before the first line until after the last. Home Assistant only starts and stops those recordings. After the chat it fetches the two files, deletes them on LiveTalking, and puts them together with ffmpeg as the screen showed them: the speaking avatar across the picture, the other in an inset, and a chat's photo first across the picture and then in an inset of its own. This takes a few minutes; the recording is listed as being made until it is ready.
+
+**What you get.** One MP4 file (1280 × 720, H.264 video and AAC sound) with the lines as a subtitle track a player can switch on, each with the name of who says it. The video is the avatars and voices as LiveTalking made them, laid out again. It is not a capture of the screen, so a switch from one avatar to the other can be a fraction of a second off what the screen showed.
+
+**Where it is.** In Home Assistant's media folder, under `chat_shows`, so it can also be played from the media browser. Under **Recordings**, each video can be downloaded, renamed, given a description and deleted. Nothing is deleted unless you delete it, so keep an eye on the space they take: about 5 to 10 MB a minute.
+
+**What it needs:**
+
+- a LiveTalking server that keeps recordings that can be fetched. One that does not is never asked to record, and the log says so.
+- ffmpeg in Home Assistant, as an avatar needs it already
+
+**What is not in it:**
+
+- People who join a chat are not heard: their voices never reach LiveTalking. What the assistants answer them is in the video.
+- A chat that plays as audio, on a satellite or a media player, is not recorded.
+- A chat stopped before its first line is not kept.
+
+**A chat about a photo** is recorded with its photo, which is then part of the video. Otherwise a chat's photo is not kept.
+
+**When something goes wrong,** the chat goes on as if it were not recorded. A recording that could not be put together is listed as failed, the log says why, and what was fetched stays in `chat_shows/.work` until you delete the recording.
+
 ## On this device
 
 Choose **This device** as the speaker to watch a chat on the phone, tablet or computer you start it from, in a browser or in the Home Assistant app. The page shows the same stage as a cast device does: the speaking avatar across the screen, the other in an inset, each voice from the same stream as its lips. Nothing is cast and no satellite or media player is used.

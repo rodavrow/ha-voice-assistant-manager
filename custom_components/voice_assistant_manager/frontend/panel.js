@@ -7,6 +7,7 @@
 // and calendar titles come from people and services outside this page.
 
 const WS = "voice_assistant_manager/panel";
+const RECORDINGS_WS = "voice_assistant_manager/recordings";
 const ELEMENT = "voice-assistant-manager-panel";
 
 // Shared with the other page (vam_common.js), loaded with this script's own version.
@@ -357,6 +358,8 @@ a.link:hover { text-decoration: underline; }
 .fav .sub { color: var(--vpr-muted); font-size: 13.5px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .fav .side { flex: none; display: flex; gap: 8px; }
 .fav.editing { display: block; }
+.fav.rec { flex-wrap: wrap; }
+.fav.rec .side { flex-wrap: wrap; }
 .tag { display: inline-block; border-radius: 999px; padding: 0 9px; font-size: 12.5px; line-height: 20px; background: color-mix(in srgb, var(--vpr-muted) 16%, transparent); color: var(--vpr-text); white-space: nowrap; }
 .fav-form { border: 1px solid var(--vpr-primary); border-radius: 12px; padding: 14px 16px; margin-top: 12px; background: color-mix(in srgb, var(--vpr-primary) 4%, var(--vpr-card)); }
 .fav.editing .fav-form { margin-top: 0; }
@@ -2547,7 +2550,8 @@ class VoicePersonaRouterPanel extends HTMLElement {
     if (chat.loading || chat.timer) return;
     if (chat.stale) {
       this._loadChat();
-    } else if (chat.state && chat.state.chat.running) {
+    } else if (chat.state && (chat.state.chat.running || (chat.state.recordings || []).some((item) => item.state === "working"))) {
+      // Also while a recording is being made: it turns up in the list when it is ready.
       chat.timer = setTimeout(() => {
         chat.timer = null;
         chat.stale = true;
@@ -2629,7 +2633,7 @@ class VoicePersonaRouterPanel extends HTMLElement {
     const head = this._head(this._c("title"), this._c("lede"));
     const failed = chat.loadError && h("div", { class: "notice error" }, this._c("load_failed", { reason: chat.loadError }));
     if (!chat.state) return [head, failed || h("div", { class: "loading" }, this._c("loading"))];
-    return [head, failed, this._chatSetup(), this._chatStage(), this._chatTranscript()];
+    return [head, failed, this._chatSetup(), this._chatStage(), this._chatRecordings(), this._chatTranscript()];
   }
 
   _chatSetup() {
@@ -2829,9 +2833,163 @@ class VoicePersonaRouterPanel extends HTMLElement {
   _saveChatStage(stage) {
     const chat = this._chat;
     return this._chatAct("stage", async () => {
-      const result = await this._call("chat/save_stage", { enabled: stage.enabled, captions: stage.captions });
+      const result = await this._call("chat/save_stage", { enabled: stage.enabled, captions: stage.captions, record: !!stage.record });
       if (result.ok && chat.state) chat.state = { ...chat.state, stage: result.stage };
       return result;
+    });
+  }
+
+  /** The recorded chats: the switch that has them recorded, and the videos. */
+  _chatRecordings() {
+    const chat = this._chat;
+    const { stage, recordings } = chat.state;
+    if (!stage || !recordings) return null;
+    const locked = !!chat.busy;
+    const id = "chatshow.record";
+    return h(
+      "div",
+      { class: "card" },
+      h("h3", {}, this._c("rec_heading")),
+      h("p", { class: "intro" }, this._c("rec_intro")),
+      h(
+        "div",
+        { class: "field switch" },
+        h("label", { for: id }, this._c("rec_record")),
+        h(
+          "div",
+          { class: "toggle" },
+          h("input", {
+            type: "checkbox",
+            id,
+            checked: !!stage.record,
+            disabled: locked,
+            onchange: (ev) => this._saveChatStage({ ...stage, record: ev.target.checked }),
+          }),
+          h("span", {})
+        )
+      ),
+      chat.error && chat.errorFrom === "recordings" && h("div", { class: "notice error after" }, chat.error),
+      recordings.length
+        ? h("ul", { class: "favs recs" }, recordings.map((item) => this._chatRecording(item, locked)))
+        : h("div", { class: "empty" }, this._c("rec_none"))
+    );
+  }
+
+  _chatRecording(item, locked) {
+    const chat = this._chat;
+    const edit = chat.editing && chat.editing.id === item.id ? chat.editing : null;
+    if (edit) return this._chatRecordingForm(edit, locked);
+    const when = new Date(item.started);
+    const facts = [Number.isNaN(when.getTime()) ? "" : when.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })];
+    if (item.state === "ready") {
+      const seconds = Math.round(item.seconds);
+      facts.push(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
+      facts.push(`${(item.size / 1048576).toFixed(item.size < 10485760 ? 1 : 0)} MB`);
+    } else {
+      facts.push(this._c(item.state === "working" ? "rec_working" : "rec_failed"));
+    }
+    const button = (key, onclick, extra) =>
+      h("button", { class: `btn small${extra || ""}`, disabled: locked, "aria-label": `${this._c(key)}: ${item.title}`, onclick }, this._c(key));
+    return h(
+      "li",
+      { class: "fav rec" },
+      h(
+        "div",
+        { class: "what" },
+        h("div", { class: "title" }, item.title),
+        item.description && h("div", { class: "sub" }, item.description),
+        h("div", { class: "sub" }, facts.filter(Boolean).join(" · "))
+      ),
+      h(
+        "div",
+        { class: "side" },
+        item.state === "ready" && button("rec_download", () => this._downloadRecording(item)),
+        button("rec_edit", () => {
+          chat.editing = { id: item.id, title: item.title, description: item.description };
+          this._render();
+        }),
+        item.state !== "working" &&
+          button(
+            "rec_delete",
+            () => {
+              if (window.confirm(this._c("rec_delete_ask", { title: item.title }))) this._recordingAct("delete", { recording: item.id });
+            },
+            " danger"
+          )
+      )
+    );
+  }
+
+  _chatRecordingForm(edit, locked) {
+    const chat = this._chat;
+    const input = (key, max) => {
+      const id = `chatshow.rec_${key}`;
+      const control = h("input", {
+        type: "text",
+        id,
+        maxlength: max,
+        value: edit[key],
+        disabled: locked,
+        oninput: (ev) => {
+          edit[key] = ev.target.value;
+        },
+      });
+      return h("div", { class: "field" }, h("label", { for: id }, this._c(`rec_${key}`)), control);
+    };
+    const close = () => {
+      chat.editing = null;
+      this._render();
+    };
+    return h(
+      "li",
+      { class: "fav editing" },
+      h(
+        "div",
+        { class: "fav-form" },
+        input("title", 120),
+        input("description", 500),
+        h(
+          "div",
+          { class: "row-actions" },
+          h(
+            "button",
+            {
+              class: "btn primary",
+              disabled: locked,
+              onclick: async () => {
+                if (!edit.title.trim()) return;
+                await this._recordingAct("edit", { recording: edit.id, title: edit.title, description: edit.description });
+                if (!chat.error) close();
+              },
+            },
+            this._c("rec_save")
+          ),
+          h("button", { class: "btn", disabled: locked, onclick: close }, this._c("rec_cancel"))
+        )
+      )
+    );
+  }
+
+  /** Rename or delete a recording; the list is fetched again afterwards. */
+  _recordingAct(command, data) {
+    return this._chatAct("recordings", async () => {
+      const result = await this._hass.callWS({ type: `${RECORDINGS_WS}/${command}`, ...data });
+      return result.ok ? result : { ok: false, errors: { recordings: this._c("rec_gone") } };
+    });
+  }
+
+  /** Download a video from an address Home Assistant signs for a few minutes. */
+  _downloadRecording(item) {
+    return this._chatAct("recordings", async () => {
+      const { url } = await this._hass.callWS({ type: `${RECORDINGS_WS}/link`, recording: item.id });
+      if (!url) return { ok: false, errors: { recordings: this._c("rec_gone") } };
+      const link = document.createElement("a");
+      link.href = this._hass.hassUrl ? this._hass.hassUrl(url) : url;
+      link.download = item.file || "";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      return { ok: true };
     });
   }
 

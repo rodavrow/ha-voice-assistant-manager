@@ -61,6 +61,10 @@
     "voice_assistant_manager/panel/talk/photo_clear",
     "voice_assistant_manager/panel/talk/set_zoom",
     "voice_assistant_manager/panel/voices",
+    "voice_assistant_manager/recordings/delete",
+    "voice_assistant_manager/recordings/edit",
+    "voice_assistant_manager/recordings/link",
+    "voice_assistant_manager/recordings/list",
     "voice_assistant_manager/stage/connected",
     "voice_assistant_manager/stage/offer",
     "voice_assistant_manager/stage/subscribe"

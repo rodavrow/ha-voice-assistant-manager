@@ -512,6 +512,7 @@ flowchart TD
 | | `avatar.py`, `avatar_stream.py` | Sending a finished clip; streaming a reply as it is made |
 | | `avatar_devices.py`, `avatar_chat.py`, `avatar_hold.py` | Satellites in avatar mode |
 | | `stage.py`, `talk.py` | Sessions for the chat stage and for talking on the page |
+| | `chat_record.py`, `recordings.py`, `recordings_api.py` | Recording a chat on the stage: LiveTalking records, ffmpeg puts the video together, and the page lists the videos |
 | Pages | `panel.py`, `panel_api.py`, `mine.py`, `mine_api.py`, `stage_api.py`, `ws_helpers.py` | Where the pages live and what they may ask for over the websocket |
 | | `frontend/panel.js`, `mine.js`, `stage.js`, `talk.js`, `vam_common.js` | The pages themselves, plain JavaScript with no build step |
 | Settings | `settings.py`, `config_flow.py`, `avatar_flow.py`, `status.py`, `setup_guide.py` | Forms, validation, the Overview's checks and what the setup guide finds |

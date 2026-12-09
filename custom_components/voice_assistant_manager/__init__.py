@@ -32,6 +32,7 @@ from .memory import async_get_memory
 from .mine_api import async_register_mine_commands
 from .panel import async_setup_panel
 from .panel_api import async_register_chat_services, async_register_commands
+from .recordings_api import async_register_recordings
 from .reminder_actions import async_register_reminder_actions
 from .stage_api import async_register_stage_commands
 
@@ -50,6 +51,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_register_commands(hass)
     async_register_mine_commands(hass)
     async_register_stage_commands(hass)
+    async_register_recordings(hass)
     async_register_favorites_api(hass)
     avatar_devices.async_setup(hass)
     listening.async_setup(hass)

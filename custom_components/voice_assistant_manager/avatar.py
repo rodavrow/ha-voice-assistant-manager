@@ -13,8 +13,10 @@ import asyncio
 import io
 import json
 import logging
+import re
 import wave
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from http import HTTPStatus
 from typing import Any, Final, TypeGuard
 from urllib.parse import urlsplit
 
@@ -52,6 +54,10 @@ DEFAULT_MAX_SESSIONS = 4
 SESSIONS_AT_MOST = 64
 CONNECT_TIMEOUT = 2.0
 TOTAL_TIMEOUT = 10.0
+# Fetching a recording: a file of some hundred megabytes over the local network.
+RECORDING_FETCH_TIMEOUT = 600.0
+RECORDING_CHUNK = 256 * 1024
+_RECORDING_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 _RAW_EXTENSIONS = frozenset({"pcm", "raw"})
 # The session a satellite in avatar mode holds (avatar_devices.py): it sends its own speech.
@@ -309,6 +315,11 @@ def prepare_clip(
     return "wav", _wrap_wav(audio, int(rate), channels, width)
 
 
+def is_recording_id(value: object) -> TypeGuard[str]:
+    """Whether this can be the id LiveTalking gave a recording."""
+    return isinstance(value, str) and _RECORDING_ID.fullmatch(value) is not None
+
+
 class LiveTalkingClient:
     """The LiveTalking calls an avatar and the chat stage need. Raises on any failure."""
 
@@ -356,18 +367,26 @@ class LiveTalkingClient:
         return answer, session_id
 
     async def async_say(
-        self, session_id: str, extension: str, audio: bytes, emotion: str | None = None
+        self,
+        session_id: str,
+        extension: str,
+        audio: bytes,
+        emotion: str | None = None,
+        reply_id: str | None = None,
     ) -> None:
         """Stop what one session says and have it say the clip, with the emotion if given.
 
         LiveTalking applies an upload's emotion to that upload's audio only; one that does
-        not know emotions ignores the field.
+        not know emotions ignores the field. The reply id names the clip in the cues of a
+        recording (chat_record.py); a LiveTalking that does not record ignores it too.
         """
         await self._async_post("/interrupt_talk", json={"sessionid": session_id})
         form = aiohttp.FormData()
         form.add_field("sessionid", session_id)
         if emotion is not None:
             form.add_field("emotion", emotion)
+        if reply_id is not None:
+            form.add_field("reply_id", reply_id)
         form.add_field("file", audio, filename=f"speech.{extension}")
         await self._async_post("/humanaudio", data=form)
 
@@ -388,6 +407,74 @@ class LiveTalkingClient:
         if not isinstance(payload, dict):
             raise LiveTalkingError(f"{path} reply is not an object")
         return payload
+
+    # Recordings of a session (chat_record.py). LiveTalking makes up each recording's id.
+
+    async def async_records(self) -> bool:
+        """Whether this LiveTalking keeps recordings that can be fetched: one that does
+        not has no list of them."""
+        async with self._session.get(
+            f"{self._base_url}/recordings", timeout=self._timeout, allow_redirects=False
+        ) as response:
+            return response.status == HTTPStatus.OK
+
+    async def async_record_start(self, session_id: str) -> str:
+        """Start recording what the session shows and says: the recording's id."""
+        payload = await self._async_post_json(
+            "/record", {"sessionid": session_id, "type": "start_record"}
+        )
+        data = payload.get("data")
+        recording = data.get("recording_id") if isinstance(data, dict) else None
+        if payload.get("code") != 0 or not is_recording_id(recording):
+            raise LiveTalkingError("start_record reply names no recording")
+        return recording
+
+    async def async_record_end(self, session_id: str) -> None:
+        """Stop recording the session. LiveTalking finishes the file afterwards."""
+        payload = await self._async_post_json(
+            "/record", {"sessionid": session_id, "type": "end_record"}
+        )
+        if payload.get("code") != 0:
+            raise LiveTalkingError("end_record reply is not a success")
+
+    async def async_recording(self, recording: str) -> dict[str, Any]:
+        """What LiveTalking says of a recording: its state, start, length and cues."""
+        async with self._session.get(
+            self._recording_url(recording), timeout=self._timeout, allow_redirects=False
+        ) as response:
+            response.raise_for_status()
+            payload = await _async_json(response, "recording")
+        if not isinstance(payload, dict):
+            raise LiveTalkingError("recording reply is not an object")
+        return payload
+
+    async def async_recording_file(
+        self, recording: str, write: Callable[[bytes], Awaitable[None]], limit: int
+    ) -> None:
+        """Hand the recording's file to `write`, piece by piece; at most `limit` bytes."""
+        timeout = aiohttp.ClientTimeout(total=RECORDING_FETCH_TIMEOUT, connect=CONNECT_TIMEOUT)
+        async with self._session.get(
+            f"{self._recording_url(recording)}/file", timeout=timeout, allow_redirects=False
+        ) as response:
+            response.raise_for_status()
+            size = 0
+            async for chunk in response.content.iter_chunked(RECORDING_CHUNK):
+                size += len(chunk)
+                if size > limit:
+                    raise LiveTalkingError(f"recording is larger than {limit} bytes")
+                await write(chunk)
+
+    async def async_recording_delete(self, recording: str) -> None:
+        async with self._session.delete(
+            self._recording_url(recording), timeout=self._timeout, allow_redirects=False
+        ) as response:
+            response.raise_for_status()
+
+    def _recording_url(self, recording: str) -> str:
+        # The id came from LiveTalking: it is checked before it goes into an address.
+        if not is_recording_id(recording):
+            raise LiveTalkingError("not a recording id")
+        return f"{self._base_url}/recordings/{recording}"
 
     async def async_session_count(self) -> int:
         """How many sessions LiveTalking holds right now, whoever opened them."""

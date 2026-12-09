@@ -65,7 +65,7 @@ async def test_on_the_stage_each_line_sends_its_emotion_with_its_audio(
 ):
     # The upload carries the emotion for exactly the stage's session, so no /set_emotion
     # is sent: it would also leave the emotion pending on a satellite showing the avatar.
-    async def say(session_id, extension, audio, emotion=None):
+    async def say(session_id, extension, audio, emotion=None, reply_id=None):
         tagged.append(f"say {session_id} {emotion}")
 
     with patch.object(cast.live, "async_say", say), patch(

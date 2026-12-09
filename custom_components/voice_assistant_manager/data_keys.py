@@ -66,6 +66,10 @@ FAVORITES: Final = "favorites"
 FAVORITES_LOCK: Final = "favorites_lock"
 # The chat show manager.
 CHAT_SHOW: Final = "chat_show"
+# The recorded chat shows, once loaded (recordings.py).
+RECORDINGS: Final = "recordings"
+# Held while the recorded chat shows load.
+RECORDINGS_LOCK: Final = "recordings_lock"
 # Entry id -> what went wrong lately (incidents.py).
 INCIDENTS: Final = "incidents"
 
