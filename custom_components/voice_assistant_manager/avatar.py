@@ -444,9 +444,10 @@ class LiveTalkingClient:
         ) as response:
             response.raise_for_status()
             payload = await _async_json(response, "recording")
-        if not isinstance(payload, dict):
-            raise LiveTalkingError("recording reply is not an object")
-        return payload
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(payload, dict) or payload.get("code") != 0 or not isinstance(data, dict):
+            raise LiveTalkingError("recording reply is not a success with its account")
+        return data
 
     async def async_recording_file(
         self, recording: str, write: Callable[[bytes], Awaitable[None]], limit: int
