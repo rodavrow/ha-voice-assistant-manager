@@ -41,6 +41,14 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 
 ### Added
 
+- **People can change their assistants' chat characters on My assistant.** The Chat show
+  section of My assistant has a Characters card: for each assistant a person is Person 1 or
+  Person 2 in, the text that says how it behaves in a chat show (the assistant's "Character
+  for chats"), up to 2000 characters. Until now only an administrator could change it. An
+  assistant has one character, which both of its people share; it cannot be changed while
+  that assistant is in a chat, and nothing else of the assistant's settings can be changed
+  there.
+
 - **A chat show can be kept as a video.** Under Chat show > Recordings, switch on "Record
   chats that are shown with their avatars". A chat on a cast device or on "This device" is
   then recorded by LiveTalking, beside what it sends to the screen, so nothing is added to

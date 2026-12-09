@@ -59,6 +59,7 @@ from .panel_api import (
 )
 from .reminders import assistant_name
 from .settings import (
+    CHAT_CHARACTER_MAX,
     current_settings,
     memory_list_choices,
     settings_error,
@@ -261,25 +262,41 @@ async def ws_save_persona(
         text = await _error_text(hass, "mine_persona_too_long")
         connection.send_result(msg["id"], _refused(text))
         return
+    await _async_save_one(
+        hass, connection, msg, mine, mine["role"], "persona", persona, "mine_settings_need_admin"
+    )
+
+
+async def _async_save_one(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    mine: MyRouter,
+    section: str,
+    key: str,
+    value: str,
+    need_admin: str,
+) -> None:
+    """Save one text of the person's assistant and nothing else, by the rules of the other
+    settings forms, and answer the page."""
     entry = hass.config_entries.async_get_entry(mine["entry_id"])
     if entry is None:
         connection.send_result(msg["id"], _refused(await _error_text(hass, "mine_not_yours")))
         return
     current: dict[str, Any] = current_settings(hass, entry)
-    role = mine["role"]
-    settings = {**current, role: {**(current.get(role) or {}), "persona": persona}}
+    settings = {**current, section: {**(current.get(section) or {}), key: value}}
     error = settings_error(hass, entry, settings)
     if error is not None:
-        # Only the persona changed, so what is wrong is in settings only an administrator
+        # Only this text changed, so what is wrong is in settings only an administrator
         # can change, such as an agent that gained tools after it was saved. The reason
         # stays in the log: it can name other routers, agents and calendars. Nothing is saved.
         _LOGGER.warning(
-            "A persona for assistant %s was not saved, its settings are refused: %s",
+            "The %s of assistant %s was not saved, its settings are refused: %s",
+            f"{section} {key}",
             entry.entry_id,
             error,
         )
-        text = await _error_text(hass, "mine_settings_need_admin")
-        connection.send_result(msg["id"], _refused(text))
+        connection.send_result(msg["id"], _refused(await _error_text(hass, need_admin)))
         return
     options = settings_to_save(entry, settings)
     hass.config_entries.async_update_entry(entry, options=options)
@@ -585,6 +602,46 @@ async def _may_chat(
     return None
 
 
+def _chat_character(hass: HomeAssistant, entry_id: str) -> str:
+    """The assistant's own character for chats, as saved: "" when it has none."""
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if entry is None:
+        return ""
+    chat = current_settings(hass, entry).get("chat") or {}
+    return str(chat.get("character") or "")
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{PREFIX}/chat/save_character",
+        vol.Required("entry_id"): _ID,
+        vol.Required("character"): _LONG_TEXT,
+    }
+)
+@websocket_api.async_response
+async def ws_chat_save_character(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Save how one of this person's assistants behaves in a chat show, and nothing else."""
+    mine = await _own_router(hass, connection, msg)
+    if mine is None:
+        return
+    character = msg["character"].strip()
+    if len(character) > CHAT_CHARACTER_MAX:
+        text = await _error_text(hass, "chat_character_too_long")
+        connection.send_result(msg["id"], _refused(text))
+        return
+    chat = get_manager(hass).state()
+    if chat["running"] and mine["entry_id"] in chat["assistant_ids"]:
+        # Saving reaches the assistant's settings, and the chat it is in reads them.
+        text = await _error_text(hass, "mine_character_chat_running")
+        connection.send_result(msg["id"], _refused(text))
+        return
+    await _async_save_one(
+        hass, connection, msg, mine, "chat", "character", character, "mine_character_need_admin"
+    )
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/chat/state"})
 @websocket_api.async_response
 async def ws_chat_state(
@@ -600,7 +657,13 @@ async def ws_chat_state(
             "ok": True,
             "chat": shown_chat(hass),
             "defaults": chat_default_limits(hass),
-            "routers": [r for r in routers_for_chat(hass) if r["entry_id"] in mine],
+            "routers": [
+                # With its character for chats, which this person may change.
+                {**r, "character": _chat_character(hass, r["entry_id"])}
+                for r in routers_for_chat(hass)
+                if r["entry_id"] in mine
+            ],
+            "character_max": CHAT_CHARACTER_MAX,
             "speakers": chat_speakers(hass),
             # The stage card, which the page shows for a chat on "This device".
             "stage_script": panel_state(hass).stage_url,
@@ -756,6 +819,7 @@ def async_register_mine_commands(hass: HomeAssistant) -> None:
         ws_favorites_remove,
         ws_favorites_search,
         ws_chat_state,
+        ws_chat_save_character,
         ws_chat_start,
         ws_chat_stop,
         ws_talk_open,
