@@ -20,8 +20,8 @@ from custom_components.voice_assistant_manager.chat_record import (
     Plan,
     Spoken,
     TrackInfo,
+    Pictures,
     ffmpeg_args,
-    filter_graph,
     plan,
     srt,
     track_info,
@@ -67,7 +67,10 @@ class RecordingLive(FakeLiveTalking):
             {"reply_id": reply_id, "start": 2.0 + 4 * index, "end": 5.0 + 4 * index}
             for index, reply_id in enumerate(self.reply_ids.get(session, []))
         ]
-        return {"state": self.state, "started": 1000.0, "seconds": 30.0, "cues": cues}
+        return {
+            "state": self.state, "started": 1000.0, "seconds": 30.0, "cues": cues,
+            "width": 1280, "height": 720,
+        }
 
     async def async_recording_file(self, recording: str, write, limit: int) -> None:
         await write(b"video of ")
@@ -86,11 +89,12 @@ async def recorded(hass, show, cast, tmp_path):
     made: list[list[str]] = []
     inputs: dict[str, bytes] = {}
 
-    async def ffmpeg(hass, arguments: list[str], made_plan: Plan) -> None:
+    async def ffmpeg(hass, arguments: list[str], made_plan: Plan, work: Path) -> None:
         made.append(arguments)
         for name in ("0.mp4", "1.mp4"):
-            file = next(Path(a) for a in arguments if a.endswith(f"/{name}"))
-            inputs[name] = file.read_bytes()
+            assert name in arguments
+            inputs[name] = (work / name).read_bytes()
+        inputs["moves"] = (work / chat_record.MOVES).read_bytes()
         Path(arguments[-1]).parent.mkdir(parents=True, exist_ok=True)
         Path(arguments[-1]).write_bytes(b"the video")
 
@@ -167,7 +171,7 @@ async def test_each_line_is_named_to_livetalking_and_found_again_by_its_cue(
 async def test_both_files_are_fetched_and_then_deleted_on_livetalking(hass, show, recorded):
     await chat_on_tv(hass, show)
 
-    assert sorted(recorded.inputs.values()) == [
+    assert sorted([recorded.inputs["0.mp4"], recorded.inputs["1.mp4"]]) == [
         b"video of rec-session-ada", b"video of rec-session-jeeves"
     ]
     assert sorted(recorded.live.deleted) == ["rec-session-ada", "rec-session-jeeves"]
@@ -273,7 +277,7 @@ async def test_when_ffmpeg_fails_the_fetched_files_are_left_to_be_found(
     [recording] = await kept(hass)
     assert recording.state == "failed"
     work = recorded.folder / recordings.WORK / recording.id
-    assert sorted(p.name for p in work.iterdir()) == ["0.mp4", "1.mp4", "lines.srt"]
+    assert {"0.mp4", "1.mp4", "lines.srt", "moves.txt"} <= {p.name for p in work.iterdir()}
 
 
 async def test_a_chat_in_which_nothing_was_said_is_not_kept(hass, recorded):
@@ -318,15 +322,19 @@ async def test_ffmpeg_ending_with_an_error_fails_the_recording_with_what_it_said
         patch.object(asyncio, "create_subprocess_exec", AsyncMock(return_value=process)) as run,
         pytest.raises(chat_record.RecordFailed, match="code 1.*bad filter") as failed,
     ):
-        await chat_record._async_ffmpeg(hass, ["-y", "out.mp4"], Plan((0, 0), 10, ()))
+        await chat_record._async_ffmpeg(
+            hass, ["-y", "out.mp4"], Plan((0, 0), 10, ()), Path("/work")
+        )
 
     assert run.await_args.args == ("ffmpeg", "-y", "out.mp4")
+    # Run in the work folder, where its inputs are named without a path.
+    assert run.await_args.kwargs["cwd"] == Path("/work")
     assert len(str(failed.value)) < 700
 
 
 async def test_without_home_assistants_ffmpeg_the_recording_fails_with_a_reason(hass):
     with pytest.raises(chat_record.RecordFailed, match="ffmpeg integration"):
-        await chat_record._async_ffmpeg(hass, [], Plan((0, 0), 10, ()))
+        await chat_record._async_ffmpeg(hass, [], Plan((0, 0), 10, ()), Path("/work"))
 
 
 # What LiveTalking says of a recording
@@ -336,6 +344,7 @@ def test_a_finished_recording_is_read_with_its_cues():
     info = track_info(
         {
             "state": "ready", "started": 1700000000.5, "seconds": 61,
+            "width": 720, "height": 1280,
             "cues": [
                 {"reply_id": "a-1", "start": 2, "end": 5.5},
                 {"reply_id": "a-2", "start": 9, "end": 9},  # No length: left out.
@@ -345,7 +354,7 @@ def test_a_finished_recording_is_read_with_its_cues():
         }
     )
 
-    assert info == TrackInfo(1700000000.5, 61.0, (Cue("a-1", 2.0, 5.5),))
+    assert info == TrackInfo(1700000000.5, 61.0, (Cue("a-1", 2.0, 5.5),), 720, 1280)
 
 
 @pytest.mark.parametrize(
@@ -360,6 +369,12 @@ def test_a_finished_recording_is_read_with_its_cues():
         {"started": True, "seconds": 10},
         {"started": float("nan"), "seconds": 10},
         {"started": 1000.0, "seconds": float("inf")},
+        {"started": 1000.0, "seconds": 10.0},
+        {"started": 1000.0, "seconds": 10.0, "width": 1280},
+        {"started": 1000.0, "seconds": 10.0, "width": 0, "height": 720},
+        {"started": 1000.0, "seconds": 10.0, "width": 1280.5, "height": 720},
+        {"started": 1000.0, "seconds": 10.0, "width": True, "height": 720},
+        {"started": 1000.0, "seconds": 10.0, "width": 99999, "height": 720},
     ],
 )
 def test_an_unusable_account_of_a_recording_is_refused(payload):
@@ -367,7 +382,9 @@ def test_an_unusable_account_of_a_recording_is_refused(payload):
 
 
 def test_a_recording_without_cues_is_still_usable():
-    assert track_info({"started": 1000.0, "seconds": 10.0}) == TrackInfo(1000.0, 10.0, ())
+    said = {"started": 1000.0, "seconds": 10.0, "width": 640, "height": 360}
+
+    assert track_info(said) == TrackInfo(1000.0, 10.0, (), 640, 360)
 
 
 # The plan
@@ -394,25 +411,14 @@ def test_the_video_starts_where_the_later_recording_starts():
     ]
 
 
-def test_the_second_avatar_is_across_from_its_line_until_the_firsts_next():
-    made = plan([JEEVES, ADA], LINES, KEYS)
+def test_the_plan_knows_each_recordings_picture_size_and_who_speaks_when():
+    tall = TrackInfo(1000.0, 21.0, JEEVES.cues, 720, 1280)
+
+    made = plan([tall, ADA], LINES, KEYS)
 
     assert made is not None
-    assert made.second_across() == [(6.5, 10.5), (14.5, 20.0)]
-    assert made.first_line == 2.5
-
-
-def test_the_second_avatar_is_across_from_the_start_when_it_speaks_first():
-    made = Plan(
-        (0.0, 0.0), 30.0,
-        (
-            Spoken(1, "ada", "One.", 4.0, 6.0),
-            Spoken(1, "ada", "Two.", 7.0, 9.0),
-            Spoken(0, "jeeves", "Three.", 10.0, 12.0),
-        ),
-    )
-
-    assert made.second_across() == [(0.0, 10.0)]
+    assert made.sizes == ((720, 1280), (1280, 720))
+    assert made.speakers() == [(0, 2.5), (1, 6.5), (0, 10.5), (1, 14.5)]
 
 
 def test_a_line_without_a_cue_is_left_out():
@@ -440,8 +446,6 @@ def test_a_line_that_ended_before_the_video_starts_is_left_out():
 
     assert made is not None
     assert made.spoken == ()
-    assert made.first_line == made.seconds
-    assert made.second_across() == []
 
 
 @pytest.mark.parametrize(
@@ -475,81 +479,116 @@ def test_subtitle_times_go_past_the_hour():
 
 # The ffmpeg command
 
-FILES = [Path("/work/0.mp4"), Path("/work/1.mp4")]
+DRAWN = Pictures(
+    outline="outline.png",
+    names=("name0-small.png", "name0-large.png", "name1-small.png", "name1-large.png"),
+)
 
 
-def test_the_picture_is_laid_out_as_the_stage_card_lays_it_out():
-    made = plan([JEEVES, ADA], LINES, KEYS)
-    assert made is not None
-
-    graph = filter_graph(made, with_photo=False)
-
-    across = "between(t,6.500,10.500)+between(t,14.500,20.000)"
-    assert f"[am][bm]overlay=enable='{across}'[m0]" in graph
-    assert f"[m0][ai]overlay=x=922:y=475:enable='{across}'[m1]" in graph
-    assert f"[m1][bi]overlay=x=922:y=475:enable='not({across})'[v]" in graph
-    assert "scale=1280:720:force_original_aspect_ratio=decrease" in graph
-    assert "crop=320:216" in graph
-    assert "[2:v]" not in graph
-
-
-def test_the_photo_is_across_the_picture_until_the_first_line_then_in_its_inset():
-    made = plan([JEEVES, ADA], LINES, KEYS)
-    assert made is not None
-
-    graph = filter_graph(made, with_photo=True)
-
-    assert "[m2][pi]overlay=x=922:y=238:enable='gte(t,2.500)'[m3]" in graph
-    assert "[m3][pm]overlay=enable='lt(t,2.500)'[v]" in graph
-
-
-def test_a_video_without_lines_keeps_the_first_avatar_across():
-    graph = filter_graph(Plan((0.0, 0.0), 10.0, ()), with_photo=False)
-
-    assert "[am][bm]overlay=enable='0'[m0]" in graph
+def inputs_of(arguments: list[str]) -> list[str]:
+    return [arguments[i + 1] for i, a in enumerate(arguments) if a == "-i"]
 
 
 def test_ffmpeg_reads_only_the_files_it_is_given_and_writes_an_mp4():
     made = plan([JEEVES, ADA], LINES, KEYS)
     assert made is not None
 
-    arguments = ffmpeg_args(made, FILES, None, Path("/work/lines.srt"), Path("/media/out.mp4"))
+    arguments = ffmpeg_args(made, DRAWN, Path("/media/out.mp4"))
 
-    inputs = [i for i, a in enumerate(arguments) if a == "-i"]
-    assert [arguments[i + 1] for i in inputs] == ["/work/0.mp4", "/work/1.mp4", "/work/lines.srt"]
+    assert inputs_of(arguments) == ["0.mp4", "1.mp4", "outline.png", *DRAWN.names, "lines.srt"]
     # Every input may only be a file, of the kind it is said to be.
-    assert arguments.count("-protocol_whitelist") == len(inputs)
-    assert [arguments[i - 3] for i in inputs[:2]] == ["mov", "mov"]
+    assert arguments.count("-protocol_whitelist") == 8
+    places = [i for i, a in enumerate(arguments) if a == "-i"]
+    assert [arguments[i - 3] for i in places[:2]] == ["mov", "mov"]
     # Each recording is read from where the video starts in it.
-    assert [arguments[i - 1] for i in inputs[:2]] == ["0.500", "0.000"]
+    assert [arguments[i - 1] for i in places[:2]] == ["0.500", "0.000"]
     assert arguments[arguments.index("-map") :][:6] == [
-        "-map", "[v]", "-map", "[a]", "-map", "2:s"
+        "-map", "[v]", "-map", "[a]", "-map", "7:s"
     ]
     assert arguments[-3:] == ["-f", "mp4", "/media/out.mp4"]
-    assert arguments[arguments.index("-t") + 1] == "20.000"
+    assert arguments[arguments.index("-t", arguments.index("-filter_complex")) + 1] == "20.000"
     assert "-nostdin" in arguments
 
 
-def test_with_a_photo_the_subtitles_are_the_fourth_input():
+def test_a_still_picture_is_given_the_videos_length_or_the_video_would_never_end():
     made = plan([JEEVES, ADA], LINES, KEYS)
     assert made is not None
 
     arguments = ffmpeg_args(
-        made, FILES, Path("/work/photo.jpg"), Path("/work/lines.srt"), Path("/media/out.mp4")
+        made, Pictures(photo=("photo.jpg", (800, 600))), Path("/media/out.mp4")
     )
 
-    assert "3:s" in arguments
-    photo = arguments.index("/work/photo.jpg")
-    # The still picture is given the video's length, or the video would never end.
+    photo = arguments.index("photo.jpg")
     assert arguments[photo - 3 : photo] == ["-t", "20.000", "-i"]
+    assert "3:s" in arguments
+    assert "[2:v]" in arguments[arguments.index("-filter_complex") + 1]
+
+
+def test_without_drawn_pictures_the_video_is_made_of_the_recordings_alone():
+    made = plan([JEEVES, ADA], LINES, KEYS)
+    assert made is not None
+
+    arguments = ffmpeg_args(made, Pictures(), Path("/media/out.mp4"))
+
+    assert inputs_of(arguments) == ["0.mp4", "1.mp4", "lines.srt"]
+    assert "2:s" in arguments
 
 
 def test_a_video_without_lines_has_no_subtitle_track():
-    arguments = ffmpeg_args(
-        Plan((0.0, 0.0), 10.0, ()), FILES, None, Path("/w/lines.srt"), Path("/m/out.mp4")
-    )
+    arguments = ffmpeg_args(Plan((0.0, 0.0), 10.0, ()), DRAWN, Path("/m/out.mp4"))
 
     assert "-c:s" not in arguments
+
+
+def test_the_pictures_for_a_video_are_drawn_into_its_work_folder(tmp_path):
+    import io  # noqa: PLC0415
+
+    from PIL import Image  # noqa: PLC0415
+
+    data = io.BytesIO()
+    Image.new("RGB", (800, 600), (200, 30, 30)).save(data, "JPEG")
+
+    pictures = chat_record.draw(
+        tmp_path, ["Jeeves", "Ada"], photos.Photo(data.getvalue(), "image/jpeg", 0.0)
+    )
+
+    assert pictures.photo == ("photo.jpg", (800, 600))
+    assert pictures.outline == "outline.png"
+    assert pictures.names == DRAWN.names
+    for name in ("photo.jpg", "outline.png", *DRAWN.names):
+        with Image.open(tmp_path / name) as image:
+            assert image.width > 0
+    with Image.open(tmp_path / "outline.png") as outline:
+        assert outline.size == (320, 216)
+
+
+@pytest.mark.parametrize(
+    "photo",
+    [photos.Photo(b"not a picture", "image/jpeg", 0.0), photos.Photo(b"GIF89a", "image/gif", 0.0)],
+)
+def test_a_photo_that_cannot_be_used_is_left_out_of_the_video(tmp_path, photo):
+    pictures = chat_record.draw(tmp_path, ["Jeeves", "Ada"], photo)
+
+    assert pictures.photo is None
+    assert not list(tmp_path.glob("photo.*"))
+
+
+def test_without_pillow_the_video_has_no_names_and_no_photo(tmp_path):
+    import builtins  # noqa: PLC0415
+
+    real = builtins.__import__
+
+    def no_pillow(name, *args, **kwargs):
+        if name == "PIL" or name.startswith("PIL."):
+            raise ImportError(name)
+        return real(name, *args, **kwargs)
+
+    with patch.object(builtins, "__import__", no_pillow):
+        pictures = chat_record.draw(
+            tmp_path, ["Jeeves", "Ada"], photos.Photo(b"\xff\xd8", "image/jpeg", 0.0)
+        )
+
+    assert pictures == Pictures()
 
 
 async def test_the_photo_of_a_chat_is_handed_to_ffmpeg_and_not_kept_afterwards(
@@ -558,7 +597,13 @@ async def test_the_photo_of_a_chat_is_handed_to_ffmpeg_and_not_kept_afterwards(
     from .test_chat_show import run_chat  # noqa: PLC0415
     from .test_stage import TV, TWO_LINES  # noqa: PLC0415
 
-    png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    import io  # noqa: PLC0415
+
+    from PIL import Image  # noqa: PLC0415
+
+    data = io.BytesIO()
+    Image.new("RGB", (64, 48)).save(data, "PNG")
+    png = data.getvalue()
     with patch.object(photos, "async_describe", AsyncMock(return_value="A cat.")), patch.object(
         photos, "photo_state", return_value=SimpleNamespace(ready=True)
     ), patch.object(stage, "PHOTO_INTRO", 0):
@@ -568,7 +613,9 @@ async def test_the_photo_of_a_chat_is_handed_to_ffmpeg_and_not_kept_afterwards(
 
     [recording] = await kept(hass)
     assert recording.state == "ready"
-    assert any(a.endswith("/photo.png") for a in recorded.made[0])
+    assert "photo.png" in recorded.made[0]
+    # The photo leaves the middle of the picture by commands.
+    assert b"crop@c2" in recorded.inputs["moves"]
     assert not (recorded.folder / recordings.WORK / recording.id).exists()
 
 
