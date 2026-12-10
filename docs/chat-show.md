@@ -94,9 +94,16 @@ A speaker group of cast devices plays audio only.
 
 A chat that is shown with its avatars, on a cast device or on this device, can be kept as a video. Switch on **Record chats that are shown with their avatars** under **Recordings** on the Chat show page. It is off until you switch it on.
 
-**How it is made.** Nothing is taken from the stream on its way to the screen. LiveTalking records each of the two avatars itself, beside what it sends, from before the first line until after the last. Home Assistant only starts and stops those recordings. After the chat it fetches the two files, deletes them on LiveTalking, and puts them together with ffmpeg as the screen showed them: the speaking avatar across the picture, the other in an inset, and a chat's photo first across the picture and then in an inset of its own. This takes a few minutes; the recording is listed as being made until it is ready.
+**How it is made.** Nothing is taken from the stream on its way to the screen. LiveTalking records each of the two avatars itself, beside what it sends, from before the first line until after the last. Home Assistant only starts and stops those recordings. After the chat it fetches the two files, deletes them on LiveTalking, and puts them together with ffmpeg as the screen showed them. This takes a few minutes, roughly a third of the chat's length on a small computer; the recording is listed as being made until it is ready.
 
-**What you get.** One MP4 file (1280 × 720, H.264 video and AAC sound) with the lines as a subtitle track a player can switch on, each with the name of who says it. The video is the avatars and voices as LiveTalking made them, laid out again. It is not a capture of the screen, so a switch from one avatar to the other can be a fraction of a second off what the screen showed.
+**What you get.** One MP4 file (1280 × 720, H.264 video and AAC sound) laid out like the stage:
+
+- the speaking avatar across the picture and the other in the inset, gliding into each other's place when the speaker changes, as on the screen
+- each avatar's name on it, small in the inset and larger across the picture
+- a chat's photo across the picture until the first line, then shrinking into an inset of its own
+- the lines as a subtitle track a player can switch on, each with the name of who says it
+
+The video is the avatars and voices as LiveTalking made them, laid out again. It is not a capture of the screen, so a few things differ: a change of speaker can be a fraction of a second off what the screen showed, the insets have square corners, and captions are not drawn into the picture (they are the subtitle track). The names are drawn with Home Assistant's own imaging library and its built-in font, which has Latin letters; a name in another script may show as boxes.
 
 **Where it is.** In Home Assistant's media folder, under `chat_shows`, so it can also be played from the media browser. Under **Recordings**, each video can be downloaded, renamed, given a description and deleted. Nothing is deleted unless you delete it, so keep an eye on the space they take: about 5 to 10 MB a minute.
 

@@ -54,8 +54,9 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
   then recorded by LiveTalking, beside what it sends to the screen, so nothing is added to
   the path the picture and sound take. After the chat Home Assistant fetches both avatars'
   recordings and puts them together with ffmpeg as the screen showed them: the speaker
-  across the picture, the other in an inset, the chat's photo, and the lines as a subtitle
-  track. The video (MP4) goes to Home Assistant's media folder under `chat_shows`, and the
+  across the picture and the other in an inset, gliding into each other's place when the
+  speaker changes, each with its name; the chat's photo across the picture until the first
+  line and then shrinking into its inset; and the lines as a subtitle track. The video (MP4) goes to Home Assistant's media folder under `chat_shows`, and the
   page lists the videos to download, rename, describe and delete. It needs a LiveTalking
   that keeps recordings that can be fetched; one that does not is never asked to record.
   People who join a chat are not heard in the video. Off until switched on. See
