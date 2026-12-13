@@ -7,6 +7,14 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 
 ### Fixed
 
+- **"Play Radio 2" on a display answered "Radio 2 needs a Music Assistant speaker".** With no
+  speaker named, a favorite played only on a media player of the satellite's own device. Music
+  Assistant gives its player for the display a device of its own, so the display's own,
+  non-Music Assistant speaker was chosen, and a station found in Music Assistant cannot play
+  there. When the satellite's device has no Music Assistant player, the Music Assistant
+  speaker whose device is named like the satellite's is now used, or else the only one in the
+  satellite's area. Unavailable players are still skipped, and a speaker chosen under
+  Favorites > Speakers still comes first.
 - **A chat show or a talk could push the avatar server past what it can render.** Voice
   Assistant Manager counted only the sessions it knew of. A session stays on LiveTalking for
   up to half a minute after its page or TV closed it, so a chat started right after another

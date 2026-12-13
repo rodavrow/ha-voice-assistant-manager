@@ -25,6 +25,7 @@ from homeassistant.const import (
 from homeassistant.core import Context, HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .favorites import MAX_NAME_LENGTH, Favorite, Kind, normalise
@@ -177,21 +178,68 @@ def resolve_player(hass: HomeAssistant, name: str) -> str:
     raise PlayRefused(SEVERAL_PLAYERS.format(name=spoken))
 
 
+def _device_names(hass: HomeAssistant, device_id: str | None) -> set[str]:
+    """The names a device is called by, normalised; none for no device."""
+    device = dr.async_get(hass).async_get(device_id) if device_id is not None else None
+    if device is None:
+        return set()
+    return {normalise(name) for name in (device.name_by_user, device.name) if name} - {""}
+
+
+def _nearby_music_assistant(hass: HomeAssistant, device_id: str) -> str | None:
+    """The Music Assistant speaker of a satellite whose own device has none, if it is clear.
+
+    Music Assistant gives each of its players a device of its own, not linked to the
+    satellite's. So an available Music Assistant speaker on another device is taken when it
+    is the only one whose device is named like the satellite's, else when it is the only one
+    in the satellite's area.
+    """
+    satellite = dr.async_get(hass).async_get(device_id)
+    if satellite is None:
+        return None
+    satellite_names = _device_names(hass, device_id)
+    speakers = [
+        entry
+        for entry in er.async_get(hass).entities.values()
+        if entry.domain == MEDIA_PLAYER
+        and entry.device_id != device_id
+        and _is_music_assistant(entry)
+        and _is_available(hass, entry.entity_id)
+    ]
+    named = [
+        entry.entity_id
+        for entry in speakers
+        if satellite_names & _device_names(hass, entry.device_id)
+    ]
+    if len(named) == 1:
+        return named[0]
+    if satellite.area_id is None:
+        return None
+    in_area = [
+        entry.entity_id
+        for entry in speakers
+        if er.async_get_effective_area_id(hass, entry) == satellite.area_id
+    ]
+    return in_area[0] if len(in_area) == 1 else None
+
+
 def default_player(
     hass: HomeAssistant, device_id: str | None, overrides: Mapping[str, str]
 ) -> str:
-    """The player for a satellite: its override, else a player on the device itself.
+    """The player for a satellite: its override, else a player on or near the device.
 
-    Unavailable players are skipped. A Music Assistant player on the device comes first,
-    then the first by entity id. Raises PlayRefused when there is no device (phone app,
-    browser) or no player, or when every player there is unavailable.
+    Unavailable players are skipped. A Music Assistant player on the device comes first.
+    Without one, a Music Assistant speaker on its own device that is clearly the satellite's
+    (see _nearby_music_assistant) comes next, then the first player on the device by entity
+    id. Raises PlayRefused when there is no device (phone app, browser) or no player, or
+    when every player there is unavailable.
     """
     if device_id is None:
         raise PlayRefused(NO_SPEAKER)
     override = overrides.get(device_id)
     candidates = [override] if override is not None and hass.states.get(override) else []
-    candidates += [
-        entry.entity_id
+    own = [
+        entry
         for entry in sorted(
             er.async_entries_for_device(er.async_get(hass), device_id),
             key=lambda entry: (not _is_music_assistant(entry), entry.entity_id),
@@ -200,6 +248,15 @@ def default_player(
         and not _is_dashboard(entry)
         and hass.states.get(entry.entity_id) is not None
     ]
+    own_music_assistant = [
+        entry.entity_id
+        for entry in own
+        if _is_music_assistant(entry) and _is_available(hass, entry.entity_id)
+    ]
+    candidates += own_music_assistant
+    if not own_music_assistant and (nearby := _nearby_music_assistant(hass, device_id)):
+        candidates.append(nearby)
+    candidates += [entry.entity_id for entry in own if entry.entity_id not in candidates]
     if not candidates:
         raise PlayRefused(NO_SPEAKER)
     for entity_id in candidates:
