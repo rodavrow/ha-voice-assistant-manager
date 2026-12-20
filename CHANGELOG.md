@@ -7,6 +7,12 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 
 ### Fixed
 
+- **A calendar event not announced again after its time was changed gave no trace.** Each
+  event is announced once, so an event already announced at 19:00 is not announced again
+  when the calendar's time is then set to 21:00. That was by design, but neither the log nor
+  the documentation said so. At log level `info` it is now logged once per event, and
+  [Calendar announcements](docs/calendars.md#when-an-event-is-announced) explains when a
+  changed time applies.
 - **A chat show or a talk could push the avatar server past what it can render.** Voice
   Assistant Manager counted only the sessions it knew of. A session stays on LiveTalking for
   up to half a minute after its page or TV closed it, so a chat started right after another

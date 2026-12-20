@@ -118,6 +118,7 @@ class CalendarWatcher:
         self._failing: set[str] = set()
         self._row_errors: set[str] = set()  # calendars whose row error was logged already
         self._bad_lead: set[str] = set()
+        self._skip_logged: set[str] = set()  # events whose "announced before" was logged
         self._lock = asyncio.Lock()
         self._stopped = False
         self._cancel_timer: Callable[[], None] | None = None
@@ -240,10 +241,20 @@ class CalendarWatcher:
             if not matches_filter(event.summary, row.get("contains")):
                 continue
             due = due_at(event, row, default_time, zone)
-            if event_key(event) in self._announced:
+            if not should_announce(due, end_at(event, zone), now, last_check, catch_up):
                 continue
-            if should_announce(due, end_at(event, zone), now, last_check, catch_up):
+            key = event_key(event)
+            if key not in self._announced:
                 due_now.append((due, event))
+            elif key not in self._skip_logged:
+                # Mostly a calendar time changed after the event was said. Once per event.
+                self._skip_logged.add(key)
+                _LOGGER.info(
+                    "%s: %r is due at %s but was announced before, so it is not said again",
+                    calendar,
+                    event.summary,
+                    due.astimezone(zone).strftime("%Y-%m-%d %H:%M"),
+                )
         due_now.sort(key=lambda pair: pair[0])  # the soonest are the ones worth saying
         announced = 0
         skipped = 0
@@ -261,6 +272,9 @@ class CalendarWatcher:
                 continue
             await self._save(now)
             announced += 1
+            _LOGGER.debug(
+                "%s: announcing %r, due at %s", calendar, event.summary, due.astimezone(zone)
+            )
             await self._announce(row, event, now, zone)
         if skipped:
             await self._save(now)  # one write for all that were skipped
@@ -381,6 +395,7 @@ class CalendarWatcher:
         self._announced = {
             key: over for key, over in self._announced.items() if now - over <= limit
         }
+        self._skip_logged &= self._announced.keys()
         self._last_check = {
             calendar: when for calendar, when in self._last_check.items() if calendar in calendars
         }
