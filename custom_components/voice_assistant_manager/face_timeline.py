@@ -85,6 +85,21 @@ def face_marks(
     return marks
 
 
+def placed_changes(
+    text: str, accepted: frozenset[str], table: Mapping[str, str], current: str | None = None
+) -> list[dict[str, Any]]:
+    """The face changes of `text` placed by sentence and share, for speech with no timings.
+
+    A tag before the first spoken word is the reply's opening face, which is sent with the
+    reply already, so it is left out.
+    """
+    return [
+        change(mark.face, mark=mark)
+        for mark in face_marks(text, accepted, table, current)
+        if letters_before(text, mark.position) > 0
+    ]
+
+
 def _without_tags(text: str) -> str:
     return AUDIO_TAG.sub("", text)
 
@@ -111,6 +126,20 @@ def seconds_before(alignment: Sequence[Timed], letters: int) -> float:
             if counted == letters:
                 return end
     return last
+
+
+def spoken_letters(alignment: Sequence[Timed]) -> int:
+    """How many spoken letters the alignment has timings for (see seconds_before)."""
+    depth = 0
+    counted = 0
+    for char, _start, _end in alignment:
+        if char == "[":
+            depth += 1
+        elif char == "]":
+            depth = max(depth - 1, 0)
+        elif depth == 0 and char.isalnum():
+            counted += 1
+    return counted
 
 
 def letters_before(text: str, position: int) -> int:

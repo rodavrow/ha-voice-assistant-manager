@@ -1237,7 +1237,7 @@ class VoicePersonaRouterPanel extends HTMLElement {
           placeholder:
             "sarcastic: mischievous, playful, smug, snappy, drawn out, disbelief\nhappy: excited, amazed, proud, triumphant, hopeful, content, intrigued, curious\nlaughing: laughs\nsad: sighs, let down, tired, sad, softly\nangry: shouts, bitter, groans, angry\nflirty: whispers, hushed",
         }),
-        this._switchField("advanced", "face_cues", false),
+        this._switchField("advanced", "face_follows", false),
         this._switchField("advanced", "avatar_stream", true),
         this._choiceField(
           "advanced",
@@ -1660,7 +1660,7 @@ class VoicePersonaRouterPanel extends HTMLElement {
                 class: "btn",
                 disabled: !!this._avatar,
                 onclick: () => {
-                  this._avatar = { original: null, row: { name: `${name} avatar`, engine: "", url: "", avatar_id: "", enabled: true }, errors: {} };
+                  this._avatar = { original: null, row: { name: `${name} avatar`, engine: "", url: "", avatar_id: "", enabled: true, elevenlabs_voice: "", elevenlabs_model: "", elevenlabs_key: "", elevenlabs_key_set: false }, errors: {} };
                   this._render();
                 },
               },
@@ -1951,7 +1951,7 @@ class VoicePersonaRouterPanel extends HTMLElement {
           class: "btn",
           disabled: !!this._avatar,
           onclick: () => {
-            this._avatar = { original: row.id, row: { name: row.name, engine: row.engine, url: row.url, avatar_id: row.avatar_id || "", enabled: row.enabled }, errors: {} };
+            this._avatar = { original: row.id, row: { name: row.name, engine: row.engine, url: row.url, avatar_id: row.avatar_id || "", enabled: row.enabled, elevenlabs_voice: row.elevenlabs_voice || "", elevenlabs_model: row.elevenlabs_voice ? row.elevenlabs_model || "" : "", elevenlabs_key: "", elevenlabs_key_set: !!row.elevenlabs_key_set }, errors: {} };
             this._render();
           },
         },
@@ -2020,6 +2020,31 @@ class VoicePersonaRouterPanel extends HTMLElement {
         !!row.enabled,
         (on) => (row.enabled = on)
       ),
+      field(
+        "elevenlabs_voice",
+        "ElevenLabs voice ID",
+        h("input", { class: "input", type: "text", value: row.elevenlabs_voice || "", oninput: (ev) => (row.elevenlabs_voice = ev.target.value) }),
+        "Only for Face follows the emotion in the reply, under Advanced: this voice speaks the avatar's replies, so the face changes at the exact moment of each tag. Leave empty to not use ElevenLabs; the key is then forgotten."
+      ),
+      field(
+        "elevenlabs_model",
+        "ElevenLabs model",
+        h("input", { class: "input", type: "text", placeholder: "eleven_v3", value: row.elevenlabs_model || "", oninput: (ev) => (row.elevenlabs_model = ev.target.value) }),
+        "Empty: eleven_v3, the model that performs audio tags such as [laughs]."
+      ),
+      field(
+        "elevenlabs_key",
+        "ElevenLabs API key",
+        h("input", {
+          class: "input",
+          type: "password",
+          autocomplete: "off",
+          placeholder: row.elevenlabs_key_set ? "Saved. Type a new one to replace it." : "",
+          value: row.elevenlabs_key || "",
+          oninput: (ev) => (row.elevenlabs_key = ev.target.value),
+        }),
+        "Never shown again once saved. Leave empty to keep the saved one."
+      ),
       h(
         "div",
         { class: "row-actions" },
@@ -2064,7 +2089,8 @@ class VoicePersonaRouterPanel extends HTMLElement {
       const result = await this._call("save_avatar", {
         entry_id: this._routerId,
         subentry_id: editing.original,
-        ...(remove ? { remove: true } : { avatar: editing.row }),
+        // elevenlabs_key_set is only for showing: the server takes the fields it knows.
+        ...(remove ? { remove: true } : { avatar: { ...editing.row, elevenlabs_key_set: undefined } }),
       });
       if (result.ok) {
         this._replaceRouter(result.router);

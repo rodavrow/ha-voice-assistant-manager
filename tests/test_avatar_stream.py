@@ -500,14 +500,6 @@ async def test_opening_asks_livetalking_for_the_session_with_a_new_reply_id(hass
     assert feed.reply_id != ReplyFeed(hass, target, "mp3", {}).reply_id
 
 
-async def test_opening_with_cues_asks_livetalking_for_them(hass, live, target):
-    feed = ReplyFeed(hass, target, "mp3", {}, cues=True)
-
-    assert await feed.async_open() is True
-
-    assert live.opened == [
-        (f"{BASE}/stream_audio", {"sessionid": "sess-1", "reply_id": feed.reply_id, "cues": "1"})
-    ]
 
 
 @pytest.mark.parametrize(
@@ -548,6 +540,39 @@ async def test_the_audio_is_decoded_and_sent_in_order_then_the_end(hass, live, t
     assert live.socket.sent == [b"pcm:one", b"pcm:two", {"type": "end"}]
     assert live.socket.closed
     assert live.decoders[0].stopped
+
+
+async def test_face_changes_are_sent_in_order_before_the_end(hass, live, target):
+    feed = ReplyFeed(hass, target, "mp3", {})
+    await feed.async_open()
+    feed.face({"emotion": "happy", "at_s": 0.0})
+    feed.write(b"one")
+    feed.face({"emotion": "sad", "at_s": 1.5})
+    feed.write(b"two")
+    feed.face({"emotion": "angry", "sentence": 3, "share": 0.9})
+    feed.finish()
+
+    await run(hass, feed)
+
+    sent = live.socket.sent
+    assert [item for item in sent if isinstance(item, dict)] == [
+        {"type": "face", "emotion": "happy", "at_s": 0.0},
+        {"type": "face", "emotion": "sad", "at_s": 1.5},
+        {"type": "face", "emotion": "angry", "sentence": 3, "share": 0.9},
+        {"type": "end"},
+    ]
+    assert sent.index({"type": "face", "emotion": "happy", "at_s": 0.0}) < sent.index(b"pcm:one")
+
+
+async def test_an_aborted_reply_sends_none_of_its_faces(hass, live, target):
+    feed = ReplyFeed(hass, target, "mp3", {})
+    await feed.async_open()
+    feed.face({"emotion": "happy", "at_s": 0.0})
+    feed.abort()
+
+    await run(hass, feed)
+
+    assert live.socket.sent == []
 
 
 async def test_an_interrupt_stops_the_sending_and_sends_no_end(hass, live, target):

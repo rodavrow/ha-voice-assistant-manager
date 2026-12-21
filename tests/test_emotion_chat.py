@@ -65,7 +65,7 @@ async def test_on_the_stage_each_line_sends_its_emotion_with_its_audio(
 ):
     # The upload carries the emotion for exactly the stage's session, so no /set_emotion
     # is sent: it would also leave the emotion pending on a satellite showing the avatar.
-    async def say(session_id, extension, audio, emotion=None, reply_id=None, cues=False):
+    async def say(session_id, extension, audio, emotion=None, reply_id=None, faces=()):
         tagged.append(f"say {session_id} {emotion}")
 
     with patch.object(cast.live, "async_say", say), patch(
@@ -77,16 +77,19 @@ async def test_on_the_stage_each_line_sends_its_emotion_with_its_audio(
     assert tagged == ["say session-jeeves happy", "say session-ada neutral"]
 
 
-async def test_on_the_stage_a_line_asks_for_cues_when_its_assistant_has_them_on(
+async def test_on_the_stage_a_line_brings_its_face_changes_when_its_assistant_has_them_on(
     hass, show, cast, tagged
 ):
-    advanced = {**(show.ada.options.get("advanced") or {}), "face_cues": True}
+    advanced = {
+        **(show.ada.options.get("advanced") or {}), "face_follows": True, "voice_tags": True
+    }
     hass.config_entries.async_update_entry(
         show.ada, options={**show.ada.options, "advanced": advanced}
     )
+    show.agents.replies[ADA_WRITER] = "Oh, Jeeves. [sad] Not again."
 
-    async def say(session_id, extension, audio, emotion=None, reply_id=None, cues=False):
-        tagged.append(f"say {session_id} {cues}")
+    async def say(session_id, extension, audio, emotion=None, reply_id=None, faces=()):
+        tagged.append(f"say {session_id} {[face['emotion'] for face in faces]}")
 
     with patch.object(cast.live, "async_say", say), patch(
         "custom_components.voice_assistant_manager.stage._async_wait_spoken",
@@ -94,7 +97,7 @@ async def test_on_the_stage_a_line_asks_for_cues_when_its_assistant_has_them_on(
     ):
         await run_chat(hass, show, speaker=TV, limits=TWO_LINES)
 
-    assert tagged == ["say session-jeeves False", "say session-ada True"]
+    assert tagged == ["say session-jeeves []", "say session-ada ['sad']"]
 
 
 async def _done() -> None:

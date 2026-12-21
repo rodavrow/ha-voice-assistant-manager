@@ -230,7 +230,7 @@ def current_settings(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
             "avatar_connection": "on_wake",
             "avatar_stream": True,
             "voice_tags": False,
-            "face_cues": False,
+            "face_follows": False,
         },
     }
 
@@ -393,7 +393,7 @@ def settings_schema(current: Settings, users: Choices) -> vol.Schema:
                         _opt("emotion_tags", advanced): _text(),
                         _fixed("voice_tags", advanced, False): selector.BooleanSelector(),
                         _opt("face_for_tags", advanced): _text(True),
-                        _fixed("face_cues", advanced, False): selector.BooleanSelector(),
+                        _fixed("face_follows", advanced, False): selector.BooleanSelector(),
                         _fixed("match_within", advanced, DEFAULT_MATCH_WITHIN): _number(
                             0, 15, 0.5, "s"
                         ),

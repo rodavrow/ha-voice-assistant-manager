@@ -7,13 +7,19 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 
 ### Added
 
-- **Experimental: the avatar's face can follow laughs in the speech.** A reply that opens
-  with `[laughs]` kept the laughing face until it ended, long after the laugh. With **Face
-  follows laughs in the speech** on under Advanced (off by default), LiveTalking is asked to
-  show such a face only while it hears the laugh, on every way an avatar speaks: satellites,
-  the chat show on a TV or phone, and a talk. It needs a LiveTalking that supports it; an
-  older one ignores the request, and nothing changes. See
-  [Avatar](docs/avatar.md#the-face-follows-laughs-in-the-speech).
+- **Experimental: the avatar's face can follow the emotion in the reply.** A reply kept one
+  face from start to end. With **Face follows the emotion in the reply** on under Advanced
+  (off by default), the face changes at each tag in the reply, such as `[sad]` or
+  `[laughs]`, to the closest face the assistant has, when the voice reaches it. A tag with no
+  fitting face is skipped. This works on every way an avatar speaks: satellites, the chat
+  show on a TV or phone, and a talk. It needs **Pass audio tags to the voice** on, and a
+  LiveTalking that supports it; an older one ignores the changes. See
+  [Avatar](docs/avatar.md#the-face-follows-the-emotion-in-the-reply).
+- **An avatar can have its own ElevenLabs voice,** with a voice ID, a model and your own API
+  key under **Change** on the avatar. With it, each face change starts where its tag is
+  said, by the timings ElevenLabs sends with the audio; without it, changes are placed at
+  the pauses between sentences. If ElevenLabs fails, the avatar's engine says the rest when
+  it gives MP3. The key is never shown again or logged.
 
 ### Fixed
 

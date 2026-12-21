@@ -113,16 +113,16 @@ def voice_tags_on(entry: Any) -> bool:  # Any: a ConfigEntry, or a stand-in
     return isinstance(advanced, Mapping) and advanced.get(CONF_VOICE_TAGS) is True
 
 
-# The setting under Advanced: whether LiveTalking is asked to follow laughs and other
-# sounds it hears in the speech with the avatar's face ("cues"). A LiveTalking that does
-# not know cues ignores the request.
-CONF_FACE_CUES: Final = "face_cues"
+# The setting under Advanced: whether the avatar's face follows every tag of a reply, at
+# the moment it is said (face_timeline.py), instead of keeping the opening face. A
+# LiveTalking that does not know face changes ignores them.
+CONF_FACE_FOLLOWS: Final = "face_follows"
 
 
-def face_cues_on(entry: Any) -> bool:  # Any: a ConfigEntry, or a stand-in
-    """Whether the assistant's avatar follows the sounds in its speech with its face."""
+def face_follows_on(entry: Any) -> bool:  # Any: a ConfigEntry, or a stand-in
+    """Whether the assistant's avatar changes its face with each tag of a reply."""
     advanced = (getattr(entry, "options", None) or {}).get("advanced")
-    return isinstance(advanced, Mapping) and advanced.get(CONF_FACE_CUES) is True
+    return isinstance(advanced, Mapping) and advanced.get(CONF_FACE_FOLLOWS) is True
 
 
 # The setting under Advanced: which face an opening audio tag gives, one "face: tag, tag"
@@ -650,11 +650,9 @@ class EmotionSender:
         self._failing: set[str] = set()
 
     async def async_send(
-        self, base_url: str, avatar_id: str, emotion: Emotion, why: str = "", cues: bool = False
+        self, base_url: str, avatar_id: str, emotion: Emotion, why: str = ""
     ) -> None:
         body: dict[str, Any] = {"avatar_id": avatar_id, "emotion": emotion}
-        if cues:
-            body["cues"] = True
         try:
             async with async_get_clientsession(self._hass).post(
                 f"{base_url}/set_emotion",
@@ -710,9 +708,8 @@ def send_emotion(
         if not targets:
             return
         sender = _sender(hass)
-        cues = face_cues_on(entry)
         for base_url, avatar_id in targets:
-            send = sender.async_send(base_url, avatar_id, emotion, why, cues)
+            send = sender.async_send(base_url, avatar_id, emotion, why)
             try:
                 # Started at once, so the call is on its way before the reply's audio is made.
                 entry.async_create_background_task(

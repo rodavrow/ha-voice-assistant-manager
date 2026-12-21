@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 rodavrow
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Tests for face_timeline: which face each tag in a reply gives, and when."""
 
 import pytest

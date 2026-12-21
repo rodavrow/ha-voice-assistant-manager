@@ -45,7 +45,7 @@ class RecordingLive(FakeLiveTalking):
         self.deleted: list[str] = []
 
     async def async_say(
-        self, session_id, extension, audio, emotion=None, reply_id=None, cues=False
+        self, session_id, extension, audio, emotion=None, reply_id=None, faces=()
     ):
         await super().async_say(session_id, extension, audio, emotion)
         self.reply_ids.setdefault(session_id, []).append(reply_id)

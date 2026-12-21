@@ -60,6 +60,7 @@ from .chat_text import fit_line as fit_line
 from .chat_text import is_fragment as is_fragment
 from .chat_text import is_stop_phrase as is_stop_phrase
 from .const import DOMAIN
+from .face_timeline import placed_changes
 from .helpers import speech_text
 from .memory import clean_text
 from .reminders import assistant_name
@@ -1125,7 +1126,7 @@ class ChatShowManager:
             return await stage.async_say(
                 self.hass, chat.on_stage, entry.entry_id, line, *clip,
                 timeout=play_timeout(len(line.split())), emotion=chat.line_emotion,
-                reply_id=reply_id, cues=emotion.face_cues_on(entry),
+                reply_id=reply_id, faces=_line_faces(entry, chat),
             )
         finally:
             chat.speaking = False
@@ -1392,3 +1393,14 @@ def get_manager(hass: HomeAssistant) -> ChatShowManager:
         manager = ChatShowManager(hass)
         data[DATA_MANAGER] = manager
     return manager
+
+
+def _line_faces(entry: ConfigEntry, chat: _Chat) -> list[dict[str, Any]]:
+    """The face changes within a stage line, placed by sentence and share, when its
+    assistant's face follows the reply."""
+    if not emotion.face_follows_on(entry):
+        return []
+    return placed_changes(
+        chat.line_voiced or "", emotion.accepted_emotions(entry), emotion.face_table(entry),
+        current=chat.line_emotion,
+    )
