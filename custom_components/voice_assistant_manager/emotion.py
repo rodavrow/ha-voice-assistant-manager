@@ -144,6 +144,11 @@ def _tag_words(tag: str) -> str:
     return " ".join(tag.lower().split())
 
 
+# For face_timeline.py, which reads every tag of a reply.
+AUDIO_TAG: Final = _AUDIO_TAG
+tag_words = _tag_words
+
+
 def _face_lines(raw: str) -> list[tuple[str, list[str]]]:
     """(face, its tags) of each "face: tag, tag" line, in order."""
     lines: list[tuple[str, list[str]]] = []

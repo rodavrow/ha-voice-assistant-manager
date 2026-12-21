@@ -1,0 +1,143 @@
+# SPDX-FileCopyrightText: 2026 rodavrow
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The avatar's face through a reply: which face each tag gives, and when it starts.
+
+Every tag in the reply ([sad], [laughs], [smug, tired]) gives the face that suits it best
+among the assistant's emotions, through its face table. A tag that fits no face is
+ignored, so the face before it carries on. Nothing here touches Home Assistant.
+
+A face starts where the last spoken word before its tag ends: a sound such as a laugh, or
+the pause before a new sentence, sits in the gap after it. The time comes from the
+voice's character timings when there are any (seconds), and otherwise from the tag's
+place in the text (`sentence` and `share`), which LiveTalking matches to the pauses it hears.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Final
+
+from .emotion import AUDIO_TAG, tag_words
+
+# One character of the voice's alignment: the character, its start and end in seconds.
+Timed = tuple[str, float, float]
+
+_SENTENCE_END: Final = re.compile(r"[.!?…]+")
+
+
+@dataclass(frozen=True)
+class Mark:
+    """A tag that changes the face: where it is in the text, and where in the speech."""
+
+    position: int  # of the tag's "[" in the text
+    face: str
+    sentence: int  # the sentences that ended before it
+    share: float  # of the spoken letters that come before it, 0 to 1
+
+
+def best_face(tag: str, accepted: frozenset[str], table: Mapping[str, str]) -> str | None:
+    """The face that suits a tag best, or None when none does.
+
+    The whole tag first, then each part between commas, then each word: as a face on the
+    accepted list itself, or through the face table to one that is on it.
+    """
+    whole = tag_words(tag)
+    parts = [tag_words(part) for part in tag.split(",")]
+    words = whole.split()
+    for candidate in [whole, *parts, *words]:
+        face = candidate if candidate in accepted else table.get(candidate)
+        if face is not None and face in accepted:
+            return face
+    return None
+
+
+def _spoken(text: str) -> list[int]:
+    """The positions of the spoken letters and digits: those outside square brackets."""
+    positions: list[int] = []
+    depth = 0
+    for index, char in enumerate(text):
+        if char == "[":
+            depth += 1
+        elif char == "]":
+            depth = max(depth - 1, 0)
+        elif depth == 0 and char.isalnum():
+            positions.append(index)
+    return positions
+
+
+def face_marks(
+    text: str, accepted: frozenset[str], table: Mapping[str, str], current: str | None = None
+) -> list[Mark]:
+    """The tags in `text` that change the face, in order. `current` is the face before it."""
+    spoken = _spoken(text)
+    total = len(spoken) or 1
+    marks: list[Mark] = []
+    for match in AUDIO_TAG.finditer(text):
+        face = best_face(match.group()[1:-1], accepted, table)
+        if face is None or face == current:
+            continue
+        current = face
+        before = sum(1 for index in spoken if index < match.start())
+        sentence = len(_SENTENCE_END.findall(_without_tags(text[: match.start()])))
+        marks.append(Mark(match.start(), face, sentence, before / total))
+    return marks
+
+
+def _without_tags(text: str) -> str:
+    return AUDIO_TAG.sub("", text)
+
+
+def seconds_before(alignment: Sequence[Timed], letters: int) -> float:
+    """Where the `letters`-th spoken letter of the alignment ends; 0 when it is 0.
+
+    Characters inside square brackets are not spoken letters, so it makes no difference
+    whether the voice lists a tag's own characters. Past the end: the last time there is.
+    """
+    if letters <= 0:
+        return 0.0
+    depth = 0
+    counted = 0
+    last = 0.0
+    for char, _start, end in alignment:
+        last = end
+        if char == "[":
+            depth += 1
+        elif char == "]":
+            depth = max(depth - 1, 0)
+        elif depth == 0 and char.isalnum():
+            counted += 1
+            if counted == letters:
+                return end
+    return last
+
+
+def letters_before(text: str, position: int) -> int:
+    """How many spoken letters of `text` come before `position`."""
+    return sum(1 for index in _spoken(text) if index < position)
+
+
+def place(
+    marks: Sequence[Mark], text: str, alignment: Sequence[Timed], offset: float = 0.0
+) -> list[tuple[str, float]]:
+    """(face, seconds from the start of the reply) of each mark, from the voice's timings.
+
+    `text` is what the voice was given, `alignment` its timings for that text and
+    `offset` where that audio starts in the reply.
+    """
+    return [
+        (mark.face, offset + seconds_before(alignment, letters_before(text, mark.position)))
+        for mark in marks
+    ]
+
+
+def change(face: str, *, at_s: float | None = None, mark: Mark | None = None) -> dict[str, Any]:
+    """One face change as LiveTalking takes it: seconds when known, else the text's place."""
+    item: dict[str, Any] = {"emotion": face}
+    if at_s is not None:
+        item["at_s"] = round(max(at_s, 0.0), 3)
+    elif mark is not None:
+        item["sentence"] = mark.sentence
+        item["share"] = round(mark.share, 4)
+    return item
