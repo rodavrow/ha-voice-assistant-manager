@@ -5,6 +5,16 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 
 ## Unreleased
 
+### Added
+
+- **Experimental: the avatar's face can follow laughs in the speech.** A reply that opens
+  with `[laughs]` kept the laughing face until it ended, long after the laugh. With **Face
+  follows laughs in the speech** on under Advanced (off by default), LiveTalking is asked to
+  show such a face only while it hears the laugh, on every way an avatar speaks: satellites,
+  the chat show on a TV or phone, and a talk. It needs a LiveTalking that supports it; an
+  older one ignores the request, and nothing changes. See
+  [Avatar](docs/avatar.md#the-face-follows-laughs-in-the-speech).
+
 ### Fixed
 
 - **A chat show or a talk could push the avatar server past what it can render.** Voice

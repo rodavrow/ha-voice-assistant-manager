@@ -271,6 +271,25 @@ Home Assistant's own Assist window shows the tags while such a reply streams in.
 Assistant keeps the speech of a short reply by its shown text, so the same sentence with
 other tags is spoken as it was the first time.
 
+### The face follows laughs in the speech
+
+**Experimental.** Normally a reply keeps one face from start to end, so a reply that opens
+with `[laughs]` shows the laughing face for the whole reply, long after the laugh. With
+**Face follows laughs in the speech** on under Advanced (off by default), LiveTalking is asked
+to listen to the reply's audio and show such a face only while it hears the sound that goes
+with it:
+
+- **The opening face** still comes from the emotion tag or the opening audio tag, but lasts
+  only until the laugh ends, or until the first pause when no laugh is heard. After that the
+  face is neutral until LiveTalking hears the next laugh.
+- **Every way the avatar speaks** asks for it: replies on satellites in avatar mode (streamed
+  or not), the chat show on a TV or on the phone, and a talk on the Voice Manager page. The
+  request is a `cues` field on `/humanaudio`, `/stream_audio` and `/set_emotion`.
+- **It needs a LiveTalking that can.** One that cannot ignores the field, and every reply
+  keeps one face as before. Switch the setting off to go back to one face per reply.
+- **The face changes a little after the sound starts,** up to about a second, because
+  LiveTalking needs to hear some of it first. Faces change with a short cross-fade.
+
 ## What it never does
 
 - **It never changes the audio.** The engine's audio is passed on as it comes, and the copy is sent after the clip is complete, from a background task. Only the first piece of a reply may wait, up to 0.3 seconds, while a satellite's avatar is opened. The text the engine gets can differ a little from what is shown: audio tags are put back for a voice that takes them, tags without words are left out, and when a reply pauses after a finished sentence, the engine is made to speak that sentence at once.

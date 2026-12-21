@@ -261,6 +261,7 @@ class AvatarTTSEntity(tts.TextToSpeechEntity):
                 self.hass, target, extension, options,
                 answering=lambda: avatar_stream.answering(self.hass, entry_id),
                 broke=lambda: self._note(Reason.AVATAR_STREAM_BROKE),
+                cues=emotion.face_cues_on(self._entry),
             )
             if not await feed.async_open():
                 return None
@@ -284,7 +285,8 @@ class AvatarTTSEntity(tts.TextToSpeechEntity):
         self._entry.async_create_background_task(
             self.hass,
             self._sender.async_send(
-                url, extension, audio, dict(options), str(settings.get(CONF_AVATAR_ID) or "")
+                url, extension, audio, dict(options), str(settings.get(CONF_AVATAR_ID) or ""),
+                cues=emotion.face_cues_on(self._entry),
             ),
             f"{DOMAIN} avatar clip {self.entity_id}",
             eager_start=False,

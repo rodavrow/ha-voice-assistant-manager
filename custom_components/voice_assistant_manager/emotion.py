@@ -113,6 +113,18 @@ def voice_tags_on(entry: Any) -> bool:  # Any: a ConfigEntry, or a stand-in
     return isinstance(advanced, Mapping) and advanced.get(CONF_VOICE_TAGS) is True
 
 
+# The setting under Advanced: whether LiveTalking is asked to follow laughs and other
+# sounds it hears in the speech with the avatar's face ("cues"). A LiveTalking that does
+# not know cues ignores the request.
+CONF_FACE_CUES: Final = "face_cues"
+
+
+def face_cues_on(entry: Any) -> bool:  # Any: a ConfigEntry, or a stand-in
+    """Whether the assistant's avatar follows the sounds in its speech with its face."""
+    advanced = (getattr(entry, "options", None) or {}).get("advanced")
+    return isinstance(advanced, Mapping) and advanced.get(CONF_FACE_CUES) is True
+
+
 # The setting under Advanced: which face an opening audio tag gives, one "face: tag, tag"
 # per line. Used when a reply does not start with a face tag.
 CONF_FACE_FOR_TAGS: Final = "face_for_tags"
@@ -633,12 +645,15 @@ class EmotionSender:
         self._failing: set[str] = set()
 
     async def async_send(
-        self, base_url: str, avatar_id: str, emotion: Emotion, why: str = ""
+        self, base_url: str, avatar_id: str, emotion: Emotion, why: str = "", cues: bool = False
     ) -> None:
+        body: dict[str, Any] = {"avatar_id": avatar_id, "emotion": emotion}
+        if cues:
+            body["cues"] = True
         try:
             async with async_get_clientsession(self._hass).post(
                 f"{base_url}/set_emotion",
-                json={"avatar_id": avatar_id, "emotion": emotion},
+                json=body,
                 timeout=aiohttp.ClientTimeout(total=SEND_TIMEOUT),
                 allow_redirects=False,
             ) as response:
@@ -690,8 +705,9 @@ def send_emotion(
         if not targets:
             return
         sender = _sender(hass)
+        cues = face_cues_on(entry)
         for base_url, avatar_id in targets:
-            send = sender.async_send(base_url, avatar_id, emotion, why)
+            send = sender.async_send(base_url, avatar_id, emotion, why, cues)
             try:
                 # Started at once, so the call is on its way before the reply's audio is made.
                 entry.async_create_background_task(

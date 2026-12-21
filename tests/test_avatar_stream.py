@@ -500,6 +500,16 @@ async def test_opening_asks_livetalking_for_the_session_with_a_new_reply_id(hass
     assert feed.reply_id != ReplyFeed(hass, target, "mp3", {}).reply_id
 
 
+async def test_opening_with_cues_asks_livetalking_for_them(hass, live, target):
+    feed = ReplyFeed(hass, target, "mp3", {}, cues=True)
+
+    assert await feed.async_open() is True
+
+    assert live.opened == [
+        (f"{BASE}/stream_audio", {"sessionid": "sess-1", "reply_id": feed.reply_id, "cues": "1"})
+    ]
+
+
 @pytest.mark.parametrize(
     "refusal",
     [aiohttp.ClientConnectionError(), aiohttp.WSServerHandshakeError(None, (), status=409)],

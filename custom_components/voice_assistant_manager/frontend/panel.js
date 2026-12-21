@@ -1237,6 +1237,7 @@ class VoicePersonaRouterPanel extends HTMLElement {
           placeholder:
             "sarcastic: mischievous, playful, smug, snappy, drawn out, disbelief\nhappy: excited, amazed, proud, triumphant, hopeful, content, intrigued, curious\nlaughing: laughs\nsad: sighs, let down, tired, sad, softly\nangry: shouts, bitter, groans, angry\nflirty: whispers, hushed",
         }),
+        this._switchField("advanced", "face_cues", false),
         this._switchField("advanced", "avatar_stream", true),
         this._choiceField(
           "advanced",

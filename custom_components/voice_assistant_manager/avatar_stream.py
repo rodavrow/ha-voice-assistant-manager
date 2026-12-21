@@ -310,8 +310,11 @@ class ReplyFeed:
         options: Mapping[str, Any],
         answering: Callable[[], bool] | None = None,
         broke: Callable[[], None] | None = None,
+        cues: bool = False,
     ) -> None:
         self._hass = hass
+        # Whether LiveTalking is asked to follow the sounds in the reply with the face.
+        self._cues = cues
         # Told when the reply broke off, so that the assistant can say so (incidents.py).
         self._broke = broke or (lambda: None)
         # Whether the assistant's turn still runs; None for a clip that is already whole.
@@ -347,7 +350,7 @@ class ReplyFeed:
             async with asyncio.timeout(OPEN_TIMEOUT):
                 self._socket = await async_get_clientsession(self._hass).ws_connect(
                     f"{self._target.base_url}/stream_audio",
-                    params={"sessionid": self._target.session_id, "reply_id": self.reply_id},
+                    params=self._params(),
                     heartbeat=HEARTBEAT,
                 )
                 message = await self._socket.receive()
@@ -363,6 +366,12 @@ class ReplyFeed:
             if not ready:
                 await self._async_release()
         return ready
+
+    def _params(self) -> dict[str, str]:
+        params = {"sessionid": self._target.session_id, "reply_id": self.reply_id}
+        if self._cues:
+            params["cues"] = "1"  # a LiveTalking without cues ignores it
+        return params
 
     def write(self, audio: bytes) -> None:
         if self._stopped:

@@ -75,7 +75,7 @@ class FakeLiveTalking:
 
     async def async_say(
         self, session_id: str, extension: str, audio: bytes, emotion: str | None = None,
-        reply_id: str | None = None,
+        reply_id: str | None = None, cues: bool = False,
     ) -> None:
         if self.fail_say_at == len(self.said) + 1:
             raise aiohttp.ClientError("LiveTalking went away")

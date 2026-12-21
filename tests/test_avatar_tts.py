@@ -20,10 +20,10 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
-from custom_components.voice_assistant_manager import avatar
+from custom_components.voice_assistant_manager import avatar, avatar_stream
 from custom_components.voice_assistant_manager.const import DOMAIN
 
-from .router_helpers import add_router
+from .router_helpers import add_router, options_with
 
 BASE = "http://livetalking.local:8010"
 MP3 = b"ID3\x04\x00" + b"\x01" * 64
@@ -95,13 +95,19 @@ async def engines(hass: HomeAssistant, tmp_path) -> dict[str, FakeEngine]:
     return {"cloud": cloud, "local": local}
 
 
+# Whether each clip the sender was asked to send asked for cues (see `sent`).
+cues_asked: list[bool] = []
+
+
 @pytest.fixture
 def sent(monkeypatch) -> list[tuple[str, str, bytes, dict[str, Any]]]:
     """What the avatar sender was asked to send: (url, extension, audio, options)."""
     calls: list[tuple[str, str, bytes, dict[str, Any]]] = []
+    cues_asked.clear()
 
-    async def record(self, base_url, extension, audio, options, avatar_id=""):
+    async def record(self, base_url, extension, audio, options, avatar_id="", cues=False):
         calls.append((base_url, extension, audio, dict(options)))
+        cues_asked.append(cues)
 
     monkeypatch.setattr(avatar.AvatarSender, "async_send", record)
     return calls
@@ -210,6 +216,41 @@ async def test_a_streamed_clip_is_sent_once_complete(hass, engines, sent):
     assert [(ext, audio) for _, ext, audio, _ in sent] == [("wav", b"".join(WAV_CHUNKS))]
 
 
+@pytest.mark.parametrize("on", [True, False])
+async def test_a_copy_asks_for_cues_when_the_assistant_has_face_cues_on(hass, engines, sent, on):
+    entry = await add_router(hass, options_with(advanced={"face_cues": on}))
+    avatar_id = await add_avatar(hass, entry, "tts.cloud_voice")
+
+    await speak(hass, avatar_id)
+
+    assert cues_asked == [on]
+
+
+@pytest.mark.parametrize("on", [True, False])
+async def test_a_stream_asks_for_cues_when_the_assistant_has_face_cues_on(
+    hass, engines, sent, monkeypatch, on
+):
+    asked: list[bool] = []
+
+    class Feed:
+        def __init__(self, *args: Any, cues: bool = False, **kwargs: Any) -> None:
+            asked.append(cues)
+
+        async def async_open(self) -> bool:
+            return False
+
+    monkeypatch.setattr(
+        avatar_stream, "feed_target", lambda *args: avatar_stream.FeedTarget(BASE, "s", "")
+    )
+    monkeypatch.setattr(avatar_stream, "ReplyFeed", Feed)
+    entry = await add_router(hass, options_with(advanced={"face_cues": on}))
+    avatar_id = await add_avatar(hass, entry, "tts.local_voice")
+
+    await speak(hass, avatar_id, streamed=True, fmt="wav")
+
+    assert asked == [on]
+
+
 async def test_a_clip_the_engine_failed_part_way_is_not_sent(hass, engines, sent):
     entry = await add_router(hass)
     avatar_id = await add_avatar(hass, entry, "tts.local_voice")
@@ -273,7 +314,7 @@ async def test_a_slow_avatar_does_not_delay_speech(hass, engines, monkeypatch):
     release = asyncio.Event()
     started = asyncio.Event()
 
-    async def slow(self, *args):
+    async def slow(self, *args, **kwargs):
         started.set()
         await release.wait()
 
@@ -507,7 +548,7 @@ async def test_a_send_still_running_is_cancelled_when_the_assistant_unloads(
     started = asyncio.Event()
     cancelled = asyncio.Event()
 
-    async def hang(self, *args):
+    async def hang(self, *args, **kwargs):
         started.set()
         try:
             await asyncio.Event().wait()

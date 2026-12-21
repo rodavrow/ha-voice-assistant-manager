@@ -1125,7 +1125,7 @@ class ChatShowManager:
             return await stage.async_say(
                 self.hass, chat.on_stage, entry.entry_id, line, *clip,
                 timeout=play_timeout(len(line.split())), emotion=chat.line_emotion,
-                reply_id=reply_id,
+                reply_id=reply_id, cues=emotion.face_cues_on(entry),
             )
         finally:
             chat.speaking = False

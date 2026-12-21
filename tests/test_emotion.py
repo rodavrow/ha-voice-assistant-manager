@@ -271,6 +271,25 @@ async def test_the_emotion_is_posted_for_each_enabled_avatar(hass, entry, aiocli
     }
 
 
+async def test_with_face_cues_on_the_emotion_asks_for_cues(hass, entry, aioclient_mock):
+    hass.config_entries.async_update_entry(entry, options={"advanced": {"face_cues": True}})
+    add_avatar(entry, hass)
+    aioclient_mock.post(SET_EMOTION, json={"code": 0})
+
+    emotion.send_emotion(hass, entry, "laughing")
+    await hass.async_block_till_done()
+
+    (call,) = aioclient_mock.mock_calls
+    assert call[2] == {"avatar_id": "ada", "emotion": "laughing", "cues": True}
+
+
+@pytest.mark.parametrize("advanced", [{}, {"face_cues": False}, {"face_cues": "yes"}])
+def test_face_cues_are_off_unless_switched_on(advanced):
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    assert emotion.face_cues_on(SimpleNamespace(options={"advanced": advanced})) is False
+
+
 @pytest.mark.parametrize(
     "changes", [{"avatar_id": ""}, {"url": "not an address"}, {"url": ""}]
 )
