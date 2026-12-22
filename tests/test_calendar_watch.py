@@ -774,6 +774,41 @@ async def test_regression_review_4_changing_a_calendars_time_does_not_announce_a
     assert len(home.spoken) == 1
 
 
+async def test_regression_calendar_time_later_the_same_evening_does_not_announce_again(
+    hass, home, caplog
+):
+    """Announced at 19:00 the evening before; the row's time is then set to 21:00."""
+    entry = await add_router(hass, calendar_options(WASTE_ROW))
+    home.events[WASTE] = [all_day(date(2026, 12, 21))]
+    await check(hass, entry, utc(2026, 12, 20, 18, 0))  # 19:00 in Amsterdam
+
+    later = calendar_options({**WASTE_ROW, "all_day_time": "21:00"})
+    hass.config_entries.async_update_entry(entry, options=later)
+    with caplog.at_level("INFO", logger="custom_components.voice_assistant_manager"):
+        for minute in range(3):
+            await check(hass, entry, utc(2026, 12, 20, 20, minute))  # 21:00 to 21:02
+
+    assert len(home.spoken) == 1
+    skips = [r for r in caplog.records if "was announced before" in r.getMessage()]
+    assert [r.levelname for r in skips] == ["INFO"]  # once, not every minute
+    assert "21:00" in skips[0].getMessage()
+
+
+async def test_a_calendar_time_moved_later_before_it_was_due_is_announced_once_then(hass, home):
+    entry = await add_router(hass, calendar_options(WASTE_ROW))
+    home.events[WASTE] = [all_day(date(2026, 12, 21))]
+    await check(hass, entry, utc(2026, 12, 20, 17, 30))  # 18:30, not due yet
+
+    later = calendar_options({**WASTE_ROW, "all_day_time": "21:00"})
+    hass.config_entries.async_update_entry(entry, options=later)
+    await check(hass, entry, utc(2026, 12, 20, 18, 0))  # the old time: nothing
+    spoken_at_old_time = len(home.spoken)
+    await check(hass, entry, utc(2026, 12, 20, 20, 0))
+    await check(hass, entry, utc(2026, 12, 20, 20, 1))
+
+    assert (spoken_at_old_time, len(home.spoken)) == (0, 1)
+
+
 async def test_regression_review_6_a_calendar_still_empty_after_a_restart_is_caught_up(
     hass, home
 ):
