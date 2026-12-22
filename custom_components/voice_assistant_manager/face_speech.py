@@ -18,6 +18,7 @@ import asyncio
 import contextlib
 import logging
 import re
+import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from typing import Any, Final
 
@@ -25,7 +26,14 @@ import aiohttp
 
 from . import elevenlabs
 from .elevenlabs import ElevenLabsError, Piece, Voice
-from .face_timeline import change, face_marks, letters_before, seconds_before, spoken_letters
+from .face_timeline import (
+    change,
+    face_marks,
+    letters_before,
+    seconds_before,
+    spoken_letters,
+    tag_report,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -167,6 +175,7 @@ async def async_speak(
             pending = [(mark, letters_before(part, mark.position)) for mark in marks]
             alignment: list[tuple[str, float, float]] = []
             heard = 0.0
+            asked = time.monotonic()
             while (piece := await pieces.get()) is not None:
                 if isinstance(piece, ElevenLabsError):
                     if normal is None:
@@ -182,6 +191,12 @@ async def async_speak(
                     async for audio in normal(rest(part)):
                         yield audio
                     return
+                if not heard:
+                    _LOGGER.debug(
+                        "Face: ElevenLabs part at %.2f s of the reply, first audio after a wait "
+                        "of %.2f s; tags: %s",
+                        offset, time.monotonic() - asked, tag_report(part, accepted, table),
+                    )
                 alignment.extend(piece.alignment)
                 have = spoken_letters(alignment)
                 for mark, letters in [(m, n) for m, n in pending if n <= have]:
@@ -192,6 +207,10 @@ async def async_speak(
                 yield piece.audio
             for mark, letters in pending:
                 log.add(change(mark.face, at_s=offset + seconds_before(alignment, letters)))
+            _LOGGER.debug(
+                "Face: ElevenLabs part done, %.2f s of audio, timings for %d of %d letters",
+                heard, spoken_letters(alignment), letters_before(part, len(part)),
+            )
             offset += heard
             ahead.release()
     finally:

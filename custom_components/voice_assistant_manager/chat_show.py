@@ -60,7 +60,7 @@ from .chat_text import fit_line as fit_line
 from .chat_text import is_fragment as is_fragment
 from .chat_text import is_stop_phrase as is_stop_phrase
 from .const import DOMAIN
-from .face_timeline import placed_changes
+from .face_timeline import placed_changes, tag_report
 from .helpers import speech_text
 from .memory import clean_text
 from .reminders import assistant_name
@@ -1399,8 +1399,13 @@ def _line_faces(entry: ConfigEntry, chat: _Chat) -> list[dict[str, Any]]:
     """The face changes within a stage line, placed by sentence and share, when its
     assistant's face follows the reply."""
     if not emotion.face_follows_on(entry):
+        _LOGGER.debug("Face: %s keeps one face per chat line, the setting is off", entry.title)
         return []
-    return placed_changes(
-        chat.line_voiced or "", emotion.accepted_emotions(entry), emotion.face_table(entry),
-        current=chat.line_emotion,
+    text = chat.line_voiced or ""
+    accepted, table = emotion.accepted_emotions(entry), emotion.face_table(entry)
+    faces = placed_changes(text, accepted, table, current=chat.line_emotion)
+    _LOGGER.debug(
+        "Face: chat line of %s opens %s; tags: %s; sent: %s",
+        entry.title, chat.line_emotion, tag_report(text, accepted, table), faces or "none",
     )
+    return faces

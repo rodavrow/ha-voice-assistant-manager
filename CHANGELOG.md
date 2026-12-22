@@ -21,6 +21,10 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
   the pauses between sentences. If ElevenLabs fails, the avatar's engine says the rest when
   it gives MP3. The key is never shown again or logged.
 
+- **Debug logging for the avatar's face changes:** how each reply was spoken, what each tag did
+  to the face, and when each change went to LiveTalking. See
+  [Avatar](docs/avatar.md#the-face-follows-the-emotion-in-the-reply).
+
 ### Fixed
 
 - **The avatar's face changed only at the very end of a streamed reply.** Without an

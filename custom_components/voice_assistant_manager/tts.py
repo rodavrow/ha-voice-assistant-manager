@@ -41,7 +41,7 @@ from .avatar import (
 )
 from .const import DOMAIN
 from .elevenlabs import DEFAULT_MODEL, EXTENSION, ElevenLabsError, Voice
-from .face_timeline import FaceTracker, placed_changes
+from .face_timeline import FaceTracker, placed_changes, tag_report
 from .incidents import Reason
 
 _LOGGER = logging.getLogger(__name__)
@@ -130,6 +130,7 @@ class AvatarTTSEntity(tts.TextToSpeechEntity):
         # An avatar with an ElevenLabs voice streams (async_supports_streaming_input), so
         # its replies come through async_stream_tts_audio, not here.
         faces = face_speech.FaceLog()
+        self._log_face_settings("a whole clip")
         data: bytes | None
         if engine.async_supports_streaming_input():
             # Only when the engine changed to a streaming one since this request started.
@@ -160,6 +161,7 @@ class AvatarTTSEntity(tts.TextToSpeechEntity):
         texts = released_on_pause(self._without_lone_tags(self._voiced(request.message_gen)))
         faces = face_speech.FaceLog()
         if (voice := self._eleven()) is not None:
+            self._log_face_settings("ElevenLabs with timings")
             normal = self._normal_voice(engine, request.language, request.options)
             return tts.TTSAudioResponse(
                 EXTENSION,
@@ -167,6 +169,7 @@ class AvatarTTSEntity(tts.TextToSpeechEntity):
                     EXTENSION, self._speak(voice, texts, faces, normal), request.options, faces
                 ),
             )
+        self._log_face_settings("a stream without timings")
         said: list[str] = []
         request = tts.TTSAudioRequest(
             request.language, request.options, self._following(texts, said, faces)
@@ -218,8 +221,19 @@ class AvatarTTSEntity(tts.TextToSpeechEntity):
         """Face changes for a whole clip with no timings: placed by sentence and share."""
         if not emotion.face_follows_on(self._entry):
             return []
-        accepted = emotion.accepted_emotions(self._entry)
-        return placed_changes(text, accepted, emotion.face_table(self._entry))
+        accepted, table = emotion.accepted_emotions(self._entry), emotion.face_table(self._entry)
+        _LOGGER.debug("Face: %s tags: %s", self.entity_id, tag_report(text, accepted, table))
+        return placed_changes(text, accepted, table)
+
+    def _log_face_settings(self, how: str) -> None:
+        _LOGGER.debug(
+            "Face: %s speaks as %s; face follows the emotion: %s, audio tags to the voice: %s, "
+            "faces: %s",
+            self.entity_id, how,
+            "on" if emotion.face_follows_on(self._entry) else "off",
+            "on" if emotion.voice_tags_on(self._entry) else "off",
+            ", ".join(sorted(emotion.accepted_emotions(self._entry))),
+        )
 
     async def _following(
         self, texts: AsyncIterator[str], said: list[str], faces: face_speech.FaceLog

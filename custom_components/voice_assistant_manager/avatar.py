@@ -641,7 +641,10 @@ class AvatarSender:
                 self._log_failure(err, unexpected=True)
                 return
         self._failing = False
-        _LOGGER.debug("Avatar %s: clip sent to %d viewer(s)", self._name, played)
+        _LOGGER.debug(
+            "Avatar %s: clip sent to %d viewer(s), face changes: %s",
+            self._name, played, list(faces) or "none",
+        )
 
     def _log_failure(self, err: Exception, *, unexpected: bool = False) -> None:
         first = not self._failing

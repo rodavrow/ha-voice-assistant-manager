@@ -13,6 +13,7 @@ from custom_components.voice_assistant_manager.face_timeline import (
     place,
     placed_changes,
     seconds_before,
+    tag_report,
 )
 
 ACCEPTED = frozenset({"neutral", "happy", "sad", "angry", "sarcastic", "laughing"})
@@ -155,3 +156,16 @@ def test_the_opening_face_and_a_repeated_face_are_not_given_again():
 def test_a_change_a_stream_cannot_place_is_not_given():
     # Inside the first sentence there is no pause to wait for, and a stream has no length.
     assert FaceTracker(ACCEPTED, TABLE).feed("Well [laughs] that") == []
+
+
+def test_the_report_says_what_each_tag_did_and_none_of_the_words():
+    report = tag_report("Secret. [sad] Oh. [sighs] Oh. [pause] Bye.", ACCEPTED, TABLE)
+
+    assert report == (
+        "[sad] -> sad (after sentence 1, at 46%), [sighs] -> sad already, "
+        "[pause] -> no fitting face"
+    )
+
+
+def test_the_report_of_a_reply_without_tags():
+    assert tag_report("Just words.", ACCEPTED, TABLE) == "no tags"

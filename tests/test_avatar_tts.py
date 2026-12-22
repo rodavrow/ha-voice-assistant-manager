@@ -690,3 +690,22 @@ async def test_a_send_still_running_is_cancelled_when_the_assistant_unloads(
     assert await hass.config_entries.async_unload(entry.entry_id)
 
     assert cancelled.is_set()
+
+
+@pytest.mark.parametrize("streamed", [False, True])
+async def test_the_debug_log_has_the_tags_but_not_the_words(
+    hass, engines, sent, caplog, streamed
+):
+    caplog.set_level("DEBUG", logger="custom_components.voice_assistant_manager")
+    entry = await add_router(hass, follows())
+    avatar_id = await add_avatar(
+        hass, entry, "tts.local_voice" if streamed else "tts.cloud_voice"
+    )
+
+    await speak(hass, avatar_id, TAGGED, streamed=streamed, fmt="wav" if streamed else None)
+
+    ours = "\n".join(
+        r.getMessage() for r in caplog.records if r.name.startswith("custom_components.voice")
+    )
+    assert "[sad] -> sad" in ours
+    assert "Hello there" not in ours

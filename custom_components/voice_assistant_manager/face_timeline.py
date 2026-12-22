@@ -54,6 +54,23 @@ def best_face(tag: str, accepted: frozenset[str], table: Mapping[str, str]) -> s
     return None
 
 
+def tag_report(text: str, accepted: frozenset[str], table: Mapping[str, str]) -> str:
+    """Each tag of `text` and what it does to the face, for the log. No spoken words."""
+    marks = {mark.position: mark for mark in face_marks(text, accepted, table)}
+    found: list[str] = []
+    for match in AUDIO_TAG.finditer(text):
+        tag = match.group()
+        if (mark := marks.get(match.start())) is not None:
+            found.append(
+                f"{tag} -> {mark.face} (after sentence {mark.sentence}, at {mark.share:.0%})"
+            )
+        elif (face := best_face(tag[1:-1], accepted, table)) is not None:
+            found.append(f"{tag} -> {face} already")
+        else:
+            found.append(f"{tag} -> no fitting face")
+    return ", ".join(found) or "no tags"
+
+
 def _spoken(text: str) -> list[int]:
     """The positions of the spoken letters and digits: those outside square brackets."""
     positions: list[int] = []
