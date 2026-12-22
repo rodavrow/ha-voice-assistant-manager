@@ -23,6 +23,13 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 
 ### Fixed
 
+- **The avatar's face changed only at the very end of a streamed reply.** Without an
+  ElevenLabs voice on the avatar, the face changes were sent after all of the speech, so
+  LiveTalking could only show the last one, at the end. Each is now sent as soon as its tag is
+  written, before the speech it belongs to.
+- **A tag in the middle of the first sentence kept the face from changing at all** in that clip,
+  such as a line of a chat show: LiveTalking refused all of the clip's face changes. A number
+  such as 3.5 also counted as the end of a sentence, so later changes came too late or never.
 - **A calendar event not announced again after its time was changed gave no trace.** Each
   event is announced once, so an event already announced at 19:00 is not announced again
   when the calendar's time is then set to 21:00. That was by design, but neither the log nor

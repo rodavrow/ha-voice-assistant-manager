@@ -6,10 +6,12 @@ import pytest
 
 from custom_components.voice_assistant_manager.emotion import DEFAULT_EMOTIONS
 from custom_components.voice_assistant_manager.face_timeline import (
+    FaceTracker,
     Mark,
     best_face,
     face_marks,
     place,
+    placed_changes,
     seconds_before,
 )
 
@@ -112,3 +114,44 @@ def test_place_gives_each_mark_its_time_from_the_start_of_the_reply():
     placed = place(marks, text, alignment, offset=2.0)
 
     assert placed == [("laughing", pytest.approx(2.4)), ("sad", pytest.approx(3.6))]
+
+
+# Placed by the text alone: what LiveTalking can use
+
+
+def test_regression_a_tag_inside_the_first_sentence_is_placed_by_share_only():
+    # LiveTalking counts sentences from 1: a 0 made it refuse every change of the clip.
+    (item,) = placed_changes("Well [laughs] that is funny.", ACCEPTED, TABLE)
+
+    assert item == {"emotion": "laughing", "share": round(4 / 15, 4)}
+
+
+@pytest.mark.parametrize("text", ["It is 3.5 degrees. [sad] Cold.", "See a.b.com now. [sad] Bye."])
+def test_regression_a_dot_inside_a_word_does_not_end_a_sentence(text):
+    (item,) = placed_changes(text, ACCEPTED, TABLE)
+
+    assert item["sentence"] == 1
+
+
+def test_faces_are_known_as_soon_as_their_tag_is_written():
+    tracker = FaceTracker(ACCEPTED, TABLE)
+
+    given = [tracker.feed(piece) for piece in ("Hello there. [s", "ad] Oh", " no. [laughs]", " Ha.")]
+
+    assert given == [
+        [],
+        [{"emotion": "sad", "sentence": 1}],
+        [{"emotion": "laughing", "sentence": 2}],
+        [],
+    ]
+
+
+def test_the_opening_face_and_a_repeated_face_are_not_given_again():
+    tracker = FaceTracker(ACCEPTED, TABLE)
+
+    assert tracker.feed("[sad] Oh. [sighs] Oh dear.") == []
+
+
+def test_a_change_a_stream_cannot_place_is_not_given():
+    # Inside the first sentence there is no pause to wait for, and a stream has no length.
+    assert FaceTracker(ACCEPTED, TABLE).feed("Well [laughs] that") == []

@@ -246,7 +246,7 @@ async def test_a_copy_has_no_faces_when_the_face_does_not_follow(hass, engines, 
     assert faces_sent == [[]]
 
 
-async def test_a_streamed_reply_feeds_its_faces_to_the_avatar_before_the_end(
+async def test_regression_a_streamed_reply_feeds_its_faces_before_the_speech(
     hass, engines, sent, monkeypatch
 ):
     fed: list[Any] = []
@@ -279,9 +279,10 @@ async def test_a_streamed_reply_feeds_its_faces_to_the_avatar_before_the_end(
 
     await speak(hass, avatar_id, TAGGED, streamed=True, fmt="wav")
 
-    assert [item for item in fed if item != "audio"] == [
-        {"emotion": "sad", "sentence": 1, "share": round(10 / 14, 4)}, "end"
-    ]
+    # After the audio, the avatar would only change its face at the very end.
+    assert fed == [{"emotion": "sad", "sentence": 1}, "audio", "audio", "audio", "end"]
+    # The copy of the whole clip is still placed by share as well.
+    assert faces_sent == [[{"emotion": "sad", "sentence": 1, "share": round(10 / 14, 4)}]]
 
 
 # With an ElevenLabs voice on the avatar: the faces at the moment they are said

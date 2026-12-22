@@ -45,18 +45,26 @@ class FaceLog:
     """The face changes of one reply, passed on to a stream once there is one."""
 
     def __init__(self) -> None:
+        # For the copy of the whole clip, and for the stream: placed differently when the
+        # voice gives no timings (tts.py).
         self.changes: list[dict[str, Any]] = []
+        self._streamed: list[dict[str, Any]] = []
         self._send: Callable[[Mapping[str, Any]], None] | None = None
 
     def add(self, item: dict[str, Any]) -> None:
         self.changes.append(item)
+        self.stream(item)
+
+    def stream(self, item: dict[str, Any]) -> None:
+        """A change for the stream only."""
+        self._streamed.append(item)
         if self._send is not None:
             self._send(item)
 
     def attach(self, send: Callable[[Mapping[str, Any]], None]) -> None:
         """Send every change so far, and each one that follows, to `send`."""
         self._send = send
-        for item in self.changes:
+        for item in self._streamed:
             send(item)
 
 

@@ -24,7 +24,8 @@ from .emotion import AUDIO_TAG, tag_words
 # One character of the voice's alignment: the character, its start and end in seconds.
 Timed = tuple[str, float, float]
 
-_SENTENCE_END: Final = re.compile(r"[.!?…]+")
+# Not the dot in "3.5" or "a.b": the voice does not pause there.
+_SENTENCE_END: Final = re.compile(r"[.!?…]+(?=[\"')\]]*(?:\s|$))")
 
 
 @dataclass(frozen=True)
@@ -100,6 +101,32 @@ def placed_changes(
     ]
 
 
+class FaceTracker:
+    """The face changes of a reply while its text is still coming, for a stream.
+
+    Each is given as soon as its tag is complete, so that it reaches LiveTalking before the
+    speech it belongs to. Only the sentence places it: how much of the reply comes before
+    the tag is not known until the end. A tag inside the first sentence has no pause to
+    wait for, so it is left out.
+    """
+
+    def __init__(self, accepted: frozenset[str], table: Mapping[str, str]) -> None:
+        self._accepted = accepted
+        self._table = table
+        self._text = ""
+        self._given = 0
+
+    def feed(self, piece: str) -> list[dict[str, Any]]:
+        self._text += piece
+        if "]" not in piece:  # no tag ends here, so nothing is new
+            return []
+        marks = face_marks(self._text, self._accepted, self._table)
+        new, self._given = marks[self._given :], len(marks)
+        return [
+            {"emotion": mark.face, "sentence": mark.sentence} for mark in new if mark.sentence
+        ]
+
+
 def _without_tags(text: str) -> str:
     return AUDIO_TAG.sub("", text)
 
@@ -167,6 +194,7 @@ def change(face: str, *, at_s: float | None = None, mark: Mark | None = None) ->
     if at_s is not None:
         item["at_s"] = round(max(at_s, 0.0), 3)
     elif mark is not None:
-        item["sentence"] = mark.sentence
+        if mark.sentence:  # LiveTalking counts from 1, and refuses the whole list for a 0
+            item["sentence"] = mark.sentence
         item["share"] = round(mark.share, 4)
     return item
