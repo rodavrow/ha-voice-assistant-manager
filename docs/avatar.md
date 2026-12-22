@@ -296,6 +296,14 @@ reply, at the moment the voice reaches it:
   LiveTalking's admin page has its own switch, **Face changes**, for all assistants at once.
 - **Faces change with a short cross-fade** of about a quarter of a second.
 
+**When the face changes at the wrong moment,** turn on debug logging (the entry's menu > **Enable
+debug logging**) and say something that gives a reply with tags. The lines that start with
+`Face:` show how the reply was spoken, the settings, and what each tag did, such as
+`[sad] -> sad (after sentence 1, at 71%)` or `[pause] -> no fitting face`. The lines with
+`face change` show when each one went to LiveTalking and how much of the audio had gone before
+it. The words of the reply are not logged. LiveTalking's own log has a line per reply with
+the moment each face showed and the changes it skipped, with the reason.
+
 #### An ElevenLabs voice for exact timing
 
 The engine Home Assistant speaks through does not say when each word is spoken. ElevenLabs

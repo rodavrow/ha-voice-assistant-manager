@@ -41,7 +41,7 @@ from .avatar import (
 )
 from .const import DOMAIN
 from .elevenlabs import DEFAULT_MODEL, EXTENSION, ElevenLabsError, Voice
-from .face_timeline import placed_changes
+from .face_timeline import FaceTracker, placed_changes, tag_report
 from .incidents import Reason
 
 _LOGGER = logging.getLogger(__name__)
@@ -130,6 +130,7 @@ class AvatarTTSEntity(tts.TextToSpeechEntity):
         # An avatar with an ElevenLabs voice streams (async_supports_streaming_input), so
         # its replies come through async_stream_tts_audio, not here.
         faces = face_speech.FaceLog()
+        self._log_face_settings("a whole clip")
         data: bytes | None
         if engine.async_supports_streaming_input():
             # Only when the engine changed to a streaming one since this request started.
@@ -143,7 +144,8 @@ class AvatarTTSEntity(tts.TextToSpeechEntity):
                 message, language, options
             )
         if extension and data:
-            self._place_faces(faces, message)
+            for item in self._placed_faces(message):
+                faces.add(item)
             # A whole clip: fed in one piece, which still saves the satellite's download
             # and upload of it.
             feed = await self._async_open_feed(extension, options)
@@ -159,6 +161,7 @@ class AvatarTTSEntity(tts.TextToSpeechEntity):
         texts = released_on_pause(self._without_lone_tags(self._voiced(request.message_gen)))
         faces = face_speech.FaceLog()
         if (voice := self._eleven()) is not None:
+            self._log_face_settings("ElevenLabs with timings")
             normal = self._normal_voice(engine, request.language, request.options)
             return tts.TTSAudioResponse(
                 EXTENSION,
@@ -166,8 +169,11 @@ class AvatarTTSEntity(tts.TextToSpeechEntity):
                     EXTENSION, self._speak(voice, texts, faces, normal), request.options, faces
                 ),
             )
+        self._log_face_settings("a stream without timings")
         said: list[str] = []
-        request = tts.TTSAudioRequest(request.language, request.options, _kept(texts, said))
+        request = tts.TTSAudioRequest(
+            request.language, request.options, self._following(texts, said, faces)
+        )
         response = await engine.internal_async_stream_tts_audio(request)
         return tts.TTSAudioResponse(
             response.extension,
@@ -211,13 +217,43 @@ class AvatarTTSEntity(tts.TextToSpeechEntity):
 
         return speak
 
-    def _place_faces(self, faces: face_speech.FaceLog, text: str) -> None:
-        """Face changes for speech with no timings: placed by sentence and share."""
-        if faces.changes or not emotion.face_follows_on(self._entry):
-            return
-        accepted = emotion.accepted_emotions(self._entry)
-        for item in placed_changes(text, accepted, emotion.face_table(self._entry)):
-            faces.add(item)
+    def _placed_faces(self, text: str) -> list[dict[str, Any]]:
+        """Face changes for a whole clip with no timings: placed by sentence and share."""
+        if not emotion.face_follows_on(self._entry):
+            return []
+        accepted, table = emotion.accepted_emotions(self._entry), emotion.face_table(self._entry)
+        _LOGGER.debug("Face: %s tags: %s", self.entity_id, tag_report(text, accepted, table))
+        return placed_changes(text, accepted, table)
+
+    def _log_face_settings(self, how: str) -> None:
+        _LOGGER.debug(
+            "Face: %s speaks as %s; face follows the emotion: %s, audio tags to the voice: %s, "
+            "faces: %s",
+            self.entity_id, how,
+            "on" if emotion.face_follows_on(self._entry) else "off",
+            "on" if emotion.voice_tags_on(self._entry) else "off",
+            ", ".join(sorted(emotion.accepted_emotions(self._entry))),
+        )
+
+    async def _following(
+        self, texts: AsyncIterator[str], said: list[str], faces: face_speech.FaceLog
+    ) -> AsyncGenerator[str]:
+        """The same text, kept in `said`; its face changes go to the stream as they come.
+
+        LiveTalking plays a stream as it arrives, so a change sent after the speech would
+        only show at the very end.
+        """
+        tracker = (
+            FaceTracker(emotion.accepted_emotions(self._entry), emotion.face_table(self._entry))
+            if emotion.face_follows_on(self._entry)
+            else None
+        )
+        async for piece in texts:
+            said.append(piece)
+            if tracker is not None:
+                for item in tracker.feed(piece):
+                    faces.stream(item)
+            yield piece
 
     async def _voiced(self, pieces: AsyncGenerator[str]) -> AsyncGenerator[str]:
         """The text for the engine. A reply that was not streamed arrives as one piece,
@@ -273,7 +309,8 @@ class AvatarTTSEntity(tts.TextToSpeechEntity):
         The asking satellite's avatar is fed each chunk as it comes (avatar_stream.py). Its
         stream is opened while the engine makes the first chunk, and before that chunk is
         passed on, so the satellite can tell that its avatar is being fed. The face changes
-        go with it: as they come, or, placed in `said`, the text spoken, once it has ended.
+        go with it as they come. The copy has them too: placed in `said`, the text spoken, when
+        the voice gave no timings.
         """
         copy: list[bytes] | None = []
         size = 0
@@ -315,7 +352,7 @@ class AvatarTTSEntity(tts.TextToSpeechEntity):
             if feed is not None:
                 faces.attach(feed.face)
         if said is not None:
-            self._place_faces(faces, "".join(said))
+            faces.changes.extend(self._placed_faces("".join(said)))
         if feed is not None:
             feed.finish()
         if copy:
@@ -445,13 +482,6 @@ async def released_on_pause(
 
 async def _single(message: str) -> AsyncGenerator[str]:
     yield message
-
-
-async def _kept(texts: AsyncIterator[str], said: list[str]) -> AsyncGenerator[str]:
-    """The same text, each piece also added to `said`."""
-    async for piece in texts:
-        said.append(piece)
-        yield piece
 
 
 async def _generator(texts: AsyncIterator[str]) -> AsyncGenerator[str]:

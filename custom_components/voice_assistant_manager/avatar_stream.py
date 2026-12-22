@@ -378,7 +378,14 @@ class ReplyFeed:
     async def _async_send_faces(self) -> None:
         assert self._socket is not None  # noqa: S101
         while self._faces:
-            await self._socket.send_json(self._faces.pop(0))
+            face = self._faces.pop(0)
+            await self._socket.send_json(face)
+            _LOGGER.debug(
+                "Avatar stream: reply %s face change %s sent after %.2f s of its audio, "
+                "%.2f s after it opened",
+                self.reply_id, {k: v for k, v in face.items() if k != "type"},
+                self._sent_bytes / (2 * PCM_RATE), _now() - self._opened,
+            )
 
     def write(self, audio: bytes) -> None:
         if self._stopped:

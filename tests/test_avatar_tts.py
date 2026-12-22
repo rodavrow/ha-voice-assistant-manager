@@ -246,7 +246,7 @@ async def test_a_copy_has_no_faces_when_the_face_does_not_follow(hass, engines, 
     assert faces_sent == [[]]
 
 
-async def test_a_streamed_reply_feeds_its_faces_to_the_avatar_before_the_end(
+async def test_regression_a_streamed_reply_feeds_its_faces_before_the_speech(
     hass, engines, sent, monkeypatch
 ):
     fed: list[Any] = []
@@ -279,9 +279,10 @@ async def test_a_streamed_reply_feeds_its_faces_to_the_avatar_before_the_end(
 
     await speak(hass, avatar_id, TAGGED, streamed=True, fmt="wav")
 
-    assert [item for item in fed if item != "audio"] == [
-        {"emotion": "sad", "sentence": 1, "share": round(10 / 14, 4)}, "end"
-    ]
+    # After the audio, the avatar would only change its face at the very end.
+    assert fed == [{"emotion": "sad", "sentence": 1}, "audio", "audio", "audio", "end"]
+    # The copy of the whole clip is still placed by share as well.
+    assert faces_sent == [[{"emotion": "sad", "sentence": 1, "share": round(10 / 14, 4)}]]
 
 
 # With an ElevenLabs voice on the avatar: the faces at the moment they are said
@@ -689,3 +690,22 @@ async def test_a_send_still_running_is_cancelled_when_the_assistant_unloads(
     assert await hass.config_entries.async_unload(entry.entry_id)
 
     assert cancelled.is_set()
+
+
+@pytest.mark.parametrize("streamed", [False, True])
+async def test_the_debug_log_has_the_tags_but_not_the_words(
+    hass, engines, sent, caplog, streamed
+):
+    caplog.set_level("DEBUG", logger="custom_components.voice_assistant_manager")
+    entry = await add_router(hass, follows())
+    avatar_id = await add_avatar(
+        hass, entry, "tts.local_voice" if streamed else "tts.cloud_voice"
+    )
+
+    await speak(hass, avatar_id, TAGGED, streamed=streamed, fmt="wav" if streamed else None)
+
+    ours = "\n".join(
+        r.getMessage() for r in caplog.records if r.name.startswith("custom_components.voice")
+    )
+    assert "[sad] -> sad" in ours
+    assert "Hello there" not in ours
