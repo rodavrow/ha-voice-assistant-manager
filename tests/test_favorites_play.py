@@ -294,6 +294,129 @@ async def test_default_player_prefers_a_music_assistant_player_on_the_device(
     assert default_player(hass, device_id, {}) == ma
 
 
+def add_music_assistant_speaker(
+    hass: HomeAssistant,
+    object_id: str,
+    device_name: str,
+    *,
+    area_id: str | None = None,
+    state: str = "idle",
+) -> str:
+    """A Music Assistant speaker on a device of its own, as Music Assistant makes them."""
+    return add_player(
+        hass,
+        object_id,
+        MA,
+        device_id=add_ma_device(hass, object_id, device_name, area_id),
+        device_class="speaker",
+        state=state,
+    )
+
+
+def add_ma_device(
+    hass: HomeAssistant, player_id: str, name: str, area_id: str | None = None
+) -> str:
+    config_entry = MockConfigEntry(domain=MA)
+    config_entry.add_to_hass(hass)
+    devices = dr.async_get(hass)
+    device = devices.async_get_or_create(
+        config_entry_id=config_entry.entry_id, identifiers={(MA, player_id)}, name=name
+    )
+    devices.async_update_device(device.id, area_id=area_id)
+    return device.id
+
+
+def add_satellite_device(hass: HomeAssistant, name: str, area_id: str | None = None) -> str:
+    """A satellite's device with its own player that is not a Music Assistant one."""
+    device_id = add_device(hass, name)
+    if area_id is not None:
+        dr.async_get(hass).async_update_device(device_id, area_id=area_id)
+    add_player(hass, f"{normalise_id(name)}_speaker", "esphome", device_id=device_id)
+    return device_id
+
+
+def normalise_id(name: str) -> str:
+    return name.casefold().replace(" ", "_").replace("-", "_")
+
+
+async def test_regression_default_player_finds_the_ma_player_named_like_the_satellite(
+    hass: HomeAssistant,
+) -> None:
+    """A display's Music Assistant player sits on a separate device named like the display."""
+    device_id = add_satellite_device(hass, "bathroom-show")
+    add_music_assistant_speaker(hass, "living_room", "living-room-speaker")
+    ma = add_music_assistant_speaker(hass, "bathroom_display", "bathroom-show")
+
+    assert default_player(hass, device_id, {}) == ma
+
+
+async def test_default_player_finds_the_only_ma_speaker_in_the_satellites_area(
+    hass: HomeAssistant,
+) -> None:
+    bathroom = ar.async_get(hass).async_create("Bathroom").id
+    device_id = add_satellite_device(hass, "Bathroom satellite", bathroom)
+    add_music_assistant_speaker(hass, "kitchen", "Kitchen speaker")
+    ma = add_music_assistant_speaker(hass, "bathroom", "Bath speaker", area_id=bathroom)
+
+    assert default_player(hass, device_id, {}) == ma
+
+
+async def test_default_player_prefers_the_name_match_over_the_area(
+    hass: HomeAssistant,
+) -> None:
+    bathroom = ar.async_get(hass).async_create("Bathroom").id
+    device_id = add_satellite_device(hass, "bathroom-show", bathroom)
+    add_music_assistant_speaker(hass, "a_bathroom", "Bath speaker", area_id=bathroom)
+    named = add_music_assistant_speaker(hass, "z_bathroom", "bathroom-show", area_id=bathroom)
+
+    assert default_player(hass, device_id, {}) == named
+
+
+async def test_default_player_skips_an_unavailable_ma_speaker_found_by_name(
+    hass: HomeAssistant,
+) -> None:
+    bathroom = ar.async_get(hass).async_create("Bathroom").id
+    device_id = add_satellite_device(hass, "bathroom-show", bathroom)
+    add_music_assistant_speaker(
+        hass, "old_bathroom", "bathroom-show", area_id=bathroom, state="unavailable"
+    )
+    ma = add_music_assistant_speaker(hass, "bathroom", "Bath speaker", area_id=bathroom)
+
+    assert default_player(hass, device_id, {}) == ma
+
+
+async def test_default_player_keeps_its_own_player_when_the_area_has_several_ma_speakers(
+    hass: HomeAssistant,
+) -> None:
+    bathroom = ar.async_get(hass).async_create("Bathroom").id
+    device_id = add_satellite_device(hass, "Bathroom satellite", bathroom)
+    add_music_assistant_speaker(hass, "bath_1", "Bath speaker 1", area_id=bathroom)
+    add_music_assistant_speaker(hass, "bath_2", "Bath speaker 2", area_id=bathroom)
+
+    assert default_player(hass, device_id, {}) == "media_player.bathroom_satellite_speaker"
+
+
+async def test_default_player_ignores_an_ma_speaker_in_another_area(
+    hass: HomeAssistant,
+) -> None:
+    areas = ar.async_get(hass)
+    bathroom, kitchen = areas.async_create("Bathroom").id, areas.async_create("Kitchen").id
+    device_id = add_satellite_device(hass, "Bathroom satellite", bathroom)
+    add_music_assistant_speaker(hass, "kitchen", "Kitchen speaker", area_id=kitchen)
+
+    assert default_player(hass, device_id, {}) == "media_player.bathroom_satellite_speaker"
+
+
+async def test_default_player_override_beats_an_ma_speaker_found_by_name(
+    hass: HomeAssistant,
+) -> None:
+    device_id = add_satellite_device(hass, "bathroom-show")
+    add_music_assistant_speaker(hass, "bathroom_display", "bathroom-show")
+    denon = add_player(hass, "denon", friendly_name="Denon")
+
+    assert default_player(hass, device_id, {device_id: denon}) == denon
+
+
 async def test_default_player_takes_the_first_player_on_the_device(hass: HomeAssistant) -> None:
     device_id = add_device(hass)
     add_player(hass, "b_kitchen", device_id=device_id)

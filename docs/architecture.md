@@ -317,7 +317,7 @@ The photo reaches AI Task as a media reference: the integration is a media sourc
 | --- | --- |
 | A favorite with a stream address | Any `media_player` that can play an `http(s)` address with `media_player.play_media`. |
 | A favorite found in Music Assistant | A Music Assistant player (`music_assistant.play_media`), and Music Assistant's search action for finding and saving by name. |
-| Which speaker belongs to a satellite | By default a media player on the satellite's own Home Assistant device. Otherwise the one you choose per satellite under **Voice Manager > Favorites > Speakers**. Music Assistant's player for a speaker is normally a separate device, so it usually has to be chosen there. |
+| Which speaker belongs to a satellite | The one you choose per satellite under **Voice Manager > Favorites > Speakers**. Otherwise a Music Assistant player on the satellite's own Home Assistant device; then the Music Assistant speaker on a device named like the satellite's, or the only one in its area (Music Assistant gives its players devices of their own); then any media player on the satellite's device. |
 | A chat show on a satellite | `assist_satellite.announce`; `start_conversation` as well if people are to join in. |
 | A chat show on a media player | `media_player.play_media`, and the state `playing` while it plays. |
 | A chat show with avatars on a TV | A Google Cast media player, Home Assistant reachable over https, and an [avatar renderer](#an-avatar-renderer). |
