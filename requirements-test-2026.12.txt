@@ -15,3 +15,6 @@ aiohasupervisor==0.11.0
 # Requirement of Home Assistant's local_calendar.
 ical==14.3.1
 pytest-cov==7.1.0
+# Home Assistant pins this; without the pin the newest one is installed, and the harness
+# patches a name in it that habluetooth 10 no longer has.
+habluetooth==7.2.1
