@@ -29,7 +29,7 @@ import re
 import time
 import uuid
 import wave
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -581,6 +581,7 @@ def clip_seconds(extension: str, audio: bytes) -> float | None:
 async def async_say(
     hass: HomeAssistant, show: Show, key: str, line: str, extension: str, audio: bytes,
     timeout: float, emotion: str | None = None, reply_id: str | None = None,
+    faces: Sequence[Mapping[str, Any]] = (),
 ) -> bool:
     """Have the assistant's avatar say the line, and return once it has.
 
@@ -600,7 +601,7 @@ async def async_say(
     client = show.client(hass, actor)
     try:
         await client.async_say(
-            actor.session, extension, audio, emotion=emotion, reply_id=reply_id
+            actor.session, extension, audio, emotion=emotion, reply_id=reply_id, faces=faces
         )
         await _async_wait_spoken(client, actor, timeout, clip_seconds(extension, audio))
     except (aiohttp.ClientError, TimeoutError, LiveTalkingError) as err:

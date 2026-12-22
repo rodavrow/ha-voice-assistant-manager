@@ -71,6 +71,7 @@ EXPECTED_SETTINGS = {
         "match_within": 6,
         "follow_up_window": 60,
         "voice_tags": False,
+        "face_follows": False,
     },
 }
 

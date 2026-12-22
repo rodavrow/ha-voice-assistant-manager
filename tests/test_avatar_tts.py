@@ -20,10 +20,11 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
-from custom_components.voice_assistant_manager import avatar
+from custom_components.voice_assistant_manager import avatar, avatar_stream, face_speech
 from custom_components.voice_assistant_manager.const import DOMAIN
+from custom_components.voice_assistant_manager.elevenlabs import ElevenLabsError, Piece
 
-from .router_helpers import add_router
+from .router_helpers import add_router, options_with
 
 BASE = "http://livetalking.local:8010"
 MP3 = b"ID3\x04\x00" + b"\x01" * 64
@@ -95,13 +96,19 @@ async def engines(hass: HomeAssistant, tmp_path) -> dict[str, FakeEngine]:
     return {"cloud": cloud, "local": local}
 
 
+# The face changes each clip the sender was asked to send came with (see `sent`).
+faces_sent: list[list[dict[str, Any]]] = []
+
+
 @pytest.fixture
 def sent(monkeypatch) -> list[tuple[str, str, bytes, dict[str, Any]]]:
     """What the avatar sender was asked to send: (url, extension, audio, options)."""
     calls: list[tuple[str, str, bytes, dict[str, Any]]] = []
+    faces_sent.clear()
 
-    async def record(self, base_url, extension, audio, options, avatar_id=""):
+    async def record(self, base_url, extension, audio, options, avatar_id="", faces=()):
         calls.append((base_url, extension, audio, dict(options)))
+        faces_sent.append(list(faces))
 
     monkeypatch.setattr(avatar.AvatarSender, "async_send", record)
     return calls
@@ -210,6 +217,164 @@ async def test_a_streamed_clip_is_sent_once_complete(hass, engines, sent):
     assert [(ext, audio) for _, ext, audio, _ in sent] == [("wav", b"".join(WAV_CHUNKS))]
 
 
+TAGGED = "Hello there. [sad] Oh no."
+
+
+def follows(on: bool = True) -> dict[str, Any]:
+    return options_with(advanced={"face_follows": on, "voice_tags": True})
+
+
+@pytest.mark.parametrize("streamed", [False, True])
+async def test_without_timings_a_copy_has_its_faces_placed_by_sentence(
+    hass, engines, sent, streamed
+):
+    entry = await add_router(hass, follows())
+    engine = "tts.local_voice" if streamed else "tts.cloud_voice"
+    avatar_id = await add_avatar(hass, entry, engine)
+
+    await speak(hass, avatar_id, TAGGED, streamed=streamed, fmt="wav" if streamed else None)
+
+    assert faces_sent == [[{"emotion": "sad", "sentence": 1, "share": round(10 / 14, 4)}]]
+
+
+async def test_a_copy_has_no_faces_when_the_face_does_not_follow(hass, engines, sent):
+    entry = await add_router(hass, follows(on=False))
+    avatar_id = await add_avatar(hass, entry, "tts.cloud_voice")
+
+    await speak(hass, avatar_id, TAGGED)
+
+    assert faces_sent == [[]]
+
+
+async def test_a_streamed_reply_feeds_its_faces_to_the_avatar_before_the_end(
+    hass, engines, sent, monkeypatch
+):
+    fed: list[Any] = []
+
+    class Feed:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        async def async_open(self) -> bool:
+            return True
+
+        async def async_run(self) -> None:
+            return None
+
+        def face(self, change: dict[str, Any]) -> None:
+            fed.append(change)
+
+        def write(self, audio: bytes) -> None:
+            fed.append("audio")
+
+        def finish(self) -> None:
+            fed.append("end")
+
+    monkeypatch.setattr(
+        avatar_stream, "feed_target", lambda *args: avatar_stream.FeedTarget(BASE, "s", "")
+    )
+    monkeypatch.setattr(avatar_stream, "ReplyFeed", Feed)
+    entry = await add_router(hass, follows())
+    avatar_id = await add_avatar(hass, entry, "tts.local_voice")
+
+    await speak(hass, avatar_id, TAGGED, streamed=True, fmt="wav")
+
+    assert [item for item in fed if item != "audio"] == [
+        {"emotion": "sad", "sentence": 1, "share": round(10 / 14, 4)}, "end"
+    ]
+
+
+# With an ElevenLabs voice on the avatar: the faces at the moment they are said
+
+SECOND = b"\xff\xfb" + b"\x00" * 15_998  # one second of MP3 at 128 kbit/s
+
+
+class FakeElevenLabs:
+    """One second of audio per request; every character takes 0.05 s."""
+
+    def __init__(self) -> None:
+        self.asked: list[tuple[str, str]] = []
+        self.error: Exception | None = None
+
+    async def stream(self, session: Any, voice: Any, text: str) -> AsyncGenerator[Piece]:
+        self.asked.append((voice.voice_id, text))
+        if self.error is not None:
+            raise self.error
+        timed = [(c, i * 0.05, (i + 1) * 0.05) for i, c in enumerate(text)]
+        yield Piece(SECOND, timed)
+
+
+@pytest.fixture
+def eleven(monkeypatch) -> FakeElevenLabs:
+    fake = FakeElevenLabs()
+    monkeypatch.setattr(face_speech.elevenlabs, "async_stream", fake.stream)
+    return fake
+
+
+async def add_eleven_avatar(hass: HomeAssistant, entry, engine: str = "tts.cloud_voice") -> str:
+    avatar_id = await add_avatar(hass, entry, engine)
+    set_avatar(
+        hass, entry, elevenlabs_voice="voice-1", elevenlabs_key="key-123456789"
+    )
+    await hass.async_block_till_done()
+    return avatar_id
+
+
+async def test_an_elevenlabs_avatar_speaks_with_elevenlabs_and_times_its_faces(
+    hass, engines, sent, eleven
+):
+    entry = await add_router(hass, follows())
+    avatar_id = await add_eleven_avatar(hass, entry)
+
+    extension, audio = await speak(hass, avatar_id, TAGGED)
+
+    assert (extension, audio) == ("mp3", SECOND * 2)
+    assert [text for _, text in eleven.asked] == ["Hello there. ", "[sad] Oh no."]
+    assert engines["cloud"].calls == []
+    # "[sad]" opens the second part, which starts one second in.
+    assert faces_sent == [[{"emotion": "sad", "at_s": 1.0}]]
+
+
+async def test_an_elevenlabs_avatar_streams_even_when_its_engine_does_not(
+    hass, engines, sent, eleven
+):
+    entry = await add_router(hass, follows())
+    avatar_id = await add_eleven_avatar(hass, entry)
+
+    assert tts.get_engine_instance(hass, avatar_id).async_supports_streaming_input() is True
+
+
+async def test_elevenlabs_is_not_used_when_the_face_does_not_follow(hass, engines, sent, eleven):
+    entry = await add_router(hass, follows(on=False))
+    avatar_id = await add_eleven_avatar(hass, entry)
+
+    assert await speak(hass, avatar_id, TAGGED) == ("mp3", MP3)
+    assert eleven.asked == []
+
+
+async def test_when_elevenlabs_fails_the_assistants_voice_says_the_reply(
+    hass, engines, sent, eleven
+):
+    eleven.error = ElevenLabsError("ElevenLabs answered with status 401")
+    entry = await add_router(hass, follows())
+    avatar_id = await add_eleven_avatar(hass, entry)
+
+    assert await speak(hass, avatar_id, TAGGED) == ("mp3", MP3)
+    assert "".join(call[0] for call in engines["cloud"].calls) == TAGGED
+
+
+async def test_when_elevenlabs_fails_a_voice_that_is_not_mp3_cannot_take_over(
+    hass, engines, sent, eleven
+):
+    eleven.error = ElevenLabsError("ElevenLabs answered with status 401")
+    entry = await add_router(hass, follows())
+    avatar_id = await add_eleven_avatar(hass, entry, "tts.local_voice")
+
+    with pytest.raises(ElevenLabsError, match="gives wav, not mp3"):
+        await speak(hass, avatar_id, TAGGED)
+    assert sent == []
+
+
 async def test_a_clip_the_engine_failed_part_way_is_not_sent(hass, engines, sent):
     entry = await add_router(hass)
     avatar_id = await add_avatar(hass, entry, "tts.local_voice")
@@ -273,7 +438,7 @@ async def test_a_slow_avatar_does_not_delay_speech(hass, engines, monkeypatch):
     release = asyncio.Event()
     started = asyncio.Event()
 
-    async def slow(self, *args):
+    async def slow(self, *args, **kwargs):
         started.set()
         await release.wait()
 
@@ -507,7 +672,7 @@ async def test_a_send_still_running_is_cancelled_when_the_assistant_unloads(
     started = asyncio.Event()
     cancelled = asyncio.Event()
 
-    async def hang(self, *args):
+    async def hang(self, *args, **kwargs):
         started.set()
         try:
             await asyncio.Event().wait()

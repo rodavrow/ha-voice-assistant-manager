@@ -271,6 +271,33 @@ async def test_the_emotion_is_posted_for_each_enabled_avatar(hass, entry, aiocli
     }
 
 
+async def test_the_opening_emotion_sends_no_face_changes(hass, entry, aioclient_mock):
+    hass.config_entries.async_update_entry(entry, options={"advanced": {"face_follows": True}})
+    add_avatar(entry, hass)
+    aioclient_mock.post(SET_EMOTION, json={"code": 0})
+
+    emotion.send_emotion(hass, entry, "happy")
+    await hass.async_block_till_done()
+
+    (call,) = aioclient_mock.mock_calls
+    assert call[2] == {"avatar_id": "ada", "emotion": "happy"}
+
+
+@pytest.mark.parametrize("advanced", [{}, {"face_follows": False}, {"face_follows": "yes"}])
+def test_the_face_follows_the_reply_only_when_switched_on(advanced):
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    assert emotion.face_follows_on(SimpleNamespace(options={"advanced": advanced})) is False
+
+
+def test_the_face_follows_the_reply_when_switched_on():
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    on = SimpleNamespace(options={"advanced": {"face_follows": True}})
+
+    assert emotion.face_follows_on(on) is True
+
+
 @pytest.mark.parametrize(
     "changes", [{"avatar_id": ""}, {"url": "not an address"}, {"url": ""}]
 )

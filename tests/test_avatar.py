@@ -3,6 +3,7 @@
 """The avatar helpers: LiveTalking address, clip preparation and the LiveTalking client."""
 
 import asyncio
+import json
 import io
 import logging
 import wave
@@ -277,7 +278,9 @@ async def test_numeric_session_ids_are_sent_as_text(hass, aioclient_mock):
 async def test_a_copy_goes_to_as_many_sessions_as_the_page_says(hass, monkeypatch, saved, limit):
     limits: list[int] = []
 
-    async def play(self, extension, audio, skip=frozenset(), avatar_id="", at_most=-1):
+    async def play(
+        self, extension, audio, skip=frozenset(), avatar_id="", at_most=-1, faces=()
+    ):
         limits.append(at_most)
         return 1
 
@@ -292,12 +295,34 @@ async def test_a_copy_goes_to_as_many_sessions_as_the_page_says(hass, monkeypatc
     assert avatar.max_sessions(hass) == limit
 
 
+FACES = [{"emotion": "happy", "at_s": 1.2}, {"emotion": "sad", "sentence": 2, "share": 0.5}]
+
+
+@pytest.mark.parametrize("faces", [FACES, []])
+async def test_a_copy_passes_its_face_changes_on(hass, monkeypatch, faces):
+    asked: list[object] = []
+
+    async def play(
+        self, extension, audio, skip=frozenset(), avatar_id="", at_most=-1, faces=()
+    ):
+        asked.append(faces)
+        return 1
+
+    monkeypatch.setattr(avatar.LiveTalkingClient, "async_play", play)
+
+    await avatar.AvatarSender(hass, "tts.ada_avatar").async_send(
+        BASE, "mp3", MP3, {}, faces=faces
+    )
+
+    assert asked == [faces]
+
+
 async def test_clips_reach_livetalking_in_the_order_they_were_made(hass, monkeypatch):
     first_started = asyncio.Event()
     release_first = asyncio.Event()
     played: list[bytes] = []
 
-    async def play(self, extension, audio, skip=frozenset(), avatar_id="", at_most=4):
+    async def play(self, extension, audio, skip=frozenset(), avatar_id="", at_most=4, faces=()):
         if audio == MP3:
             first_started.set()
             await release_first.wait()
@@ -454,6 +479,42 @@ async def test_say_sends_the_emotion_with_the_clip_when_given(hass, aioclient_mo
     await client.async_say("s1", "mp3", MP3, emotion="sad")
 
     assert form_fields(aioclient_mock.mock_calls[1][2])["emotion"] == (None, "sad")
+
+
+async def test_say_sends_faces_only_when_there_are_some(hass, aioclient_mock):
+    aioclient_mock.post(INTERRUPT, json={"code": 0})
+    aioclient_mock.post(HUMANAUDIO, json={"code": 0})
+    client = avatar.LiveTalkingClient(async_get_clientsession(hass), BASE)
+
+    await client.async_say("s1", "mp3", MP3, emotion="sad", faces=FACES)
+    await client.async_say("s1", "mp3", MP3, emotion="sad")
+
+    with_faces, without = (form_fields(call[2]) for call in aioclient_mock.mock_calls[1::2])
+    assert (json.loads(with_faces["faces"][1]), "faces" in without) == (FACES, False)
+
+
+async def test_play_sends_the_faces_to_every_session(hass, aioclient_mock):
+    aioclient_mock.get(SESSIONS, json=sessions_reply("one", "two"))
+    aioclient_mock.post(INTERRUPT, json={"code": 0})
+    aioclient_mock.post(HUMANAUDIO, json={"code": 0})
+    client = avatar.LiveTalkingClient(async_get_clientsession(hass), BASE)
+
+    await client.async_play("mp3", MP3, faces=FACES)
+
+    uploads = [call[2] for call in aioclient_mock.mock_calls if str(call[1]) == HUMANAUDIO]
+    assert [json.loads(form_fields(form)["faces"][1]) for form in uploads] == [FACES, FACES]
+
+
+async def test_play_sends_no_faces_by_default(hass, aioclient_mock):
+    aioclient_mock.get(SESSIONS, json=sessions_reply("one"))
+    aioclient_mock.post(INTERRUPT, json={"code": 0})
+    aioclient_mock.post(HUMANAUDIO, json={"code": 0})
+    client = avatar.LiveTalkingClient(async_get_clientsession(hass), BASE)
+
+    await client.async_play("mp3", MP3)
+
+    uploads = [call[2] for call in aioclient_mock.mock_calls if str(call[1]) == HUMANAUDIO]
+    assert "faces" not in form_fields(uploads[0])
 
 
 async def test_say_sends_no_emotion_when_none_is_given(hass, aioclient_mock):

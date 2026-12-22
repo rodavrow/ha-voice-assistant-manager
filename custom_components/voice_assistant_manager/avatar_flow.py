@@ -19,12 +19,26 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 
-from .avatar import CONF_AVATAR_ID, CONF_ENABLED, CONF_ENGINE, CONF_URL, normalize_url
+from .avatar import (
+    CONF_AVATAR_ID,
+    CONF_ELEVENLABS_KEY,
+    CONF_ELEVENLABS_MODEL,
+    CONF_ELEVENLABS_VOICE,
+    CONF_ENABLED,
+    CONF_ENGINE,
+    CONF_URL,
+    normalize_url,
+)
 from .const import DOMAIN
+from .elevenlabs import DEFAULT_MODEL
 
 CONF_NAME = "name"
 # A LiveTalking avatar id, as satellites accept it (avatar_devices.py).
 _AVATAR_ID = re.compile(r"^[A-Za-z0-9_-]{0,64}$")
+# What ElevenLabs voice ids, model ids and API keys look like, loosely: no spaces or slashes.
+_VOICE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_MODEL = re.compile(r"^[a-z0-9_]{1,64}$")
+_KEY = re.compile(r"^[\x21-\x7e]{8,200}$")
 
 
 def _is_avatar(hass: HomeAssistant, entity_id: str) -> bool:
@@ -32,13 +46,43 @@ def _is_avatar(hass: HomeAssistant, entity_id: str) -> bool:
     return registry_entry is not None and registry_entry.platform == DOMAIN
 
 
+def _elevenlabs(
+    values: Mapping[str, Any], previous: Mapping[str, Any], errors: dict[str, str]
+) -> dict[str, str]:
+    """The ElevenLabs part of an avatar's data: empty without a voice.
+
+    A key left empty keeps the one saved before, so the key never has to go to the page.
+    """
+    voice = str(values.get(CONF_ELEVENLABS_VOICE) or "").strip()
+    typed = str(values.get(CONF_ELEVENLABS_KEY) or "").strip()
+    model = str(values.get(CONF_ELEVENLABS_MODEL) or "").strip() or DEFAULT_MODEL
+    if not voice:
+        if typed:
+            errors[CONF_ELEVENLABS_VOICE] = "elevenlabs_voice_missing"
+        return {}
+    if not _VOICE.match(voice):
+        errors[CONF_ELEVENLABS_VOICE] = "invalid_elevenlabs_voice"
+    if not _MODEL.match(model):
+        errors[CONF_ELEVENLABS_MODEL] = "invalid_elevenlabs_model"
+    key = typed or str(previous.get(CONF_ELEVENLABS_KEY) or "")
+    if not key:
+        errors[CONF_ELEVENLABS_KEY] = "elevenlabs_key_missing"
+    elif not _KEY.match(key):
+        errors[CONF_ELEVENLABS_KEY] = "invalid_elevenlabs_key"
+    return {CONF_ELEVENLABS_VOICE: voice, CONF_ELEVENLABS_MODEL: model, CONF_ELEVENLABS_KEY: key}
+
+
 def validate_avatar(
-    hass: HomeAssistant, values: Mapping[str, Any], assistant_title: str
+    hass: HomeAssistant,
+    values: Mapping[str, Any],
+    assistant_title: str,
+    previous: Mapping[str, Any] | None = None,
 ) -> tuple[str, dict[str, Any], dict[str, str]]:
     """(name, subentry data, errors) for an avatar as typed in the dialog or on the page.
 
     The errors map a field to a key of config_subentries.avatar.error; empty when it can
-    be saved. An empty name becomes "<assistant> avatar".
+    be saved. An empty name becomes "<assistant> avatar". `previous` is the avatar's
+    data before, when it is changed.
     """
     errors: dict[str, str] = {}
     url = normalize_url(str(values.get(CONF_URL) or ""))
@@ -58,6 +102,7 @@ def validate_avatar(
         CONF_URL: url,
         CONF_ENABLED: bool(values.get(CONF_ENABLED, True)),
         CONF_AVATAR_ID: avatar_id,
+        **_elevenlabs(values, previous or {}, errors),
     }
     return title, data, errors
 
@@ -74,6 +119,11 @@ def _schema() -> vol.Schema:
             ),
             vol.Optional(CONF_AVATAR_ID, default=""): selector.TextSelector(),
             vol.Required(CONF_ENABLED, default=True): selector.BooleanSelector(),
+            vol.Optional(CONF_ELEVENLABS_VOICE, default=""): selector.TextSelector(),
+            vol.Optional(CONF_ELEVENLABS_MODEL, default=""): selector.TextSelector(),
+            vol.Optional(CONF_ELEVENLABS_KEY, default=""): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+            ),
         }
     )
 
@@ -98,7 +148,9 @@ class AvatarSubentryFlow(ConfigSubentryFlow):
         )
         errors: dict[str, str] = {}
         if user_input is not None:
-            title, data, errors = validate_avatar(self.hass, user_input, entry.title)
+            title, data, errors = validate_avatar(
+                self.hass, user_input, entry.title, editing.data if editing else None
+            )
             if not errors:
                 if editing is not None:
                     return self.async_update_and_abort(entry, editing, title=title, data=data)
@@ -110,6 +162,8 @@ class AvatarSubentryFlow(ConfigSubentryFlow):
             suggested = {CONF_NAME: editing.title, **editing.data}
         else:
             suggested = {CONF_NAME: f"{entry.title} avatar", CONF_ENABLED: True}
+        # The key is never shown again: left empty, the saved one is kept.
+        suggested = {k: v for k, v in suggested.items() if k != CONF_ELEVENLABS_KEY}
         return self.async_show_form(
             step_id=step_id,
             data_schema=self.add_suggested_values_to_schema(_schema(), suggested),

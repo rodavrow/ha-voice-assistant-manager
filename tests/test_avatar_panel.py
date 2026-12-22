@@ -4,6 +4,8 @@
 
 from typing import Any
 
+import pytest
+
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.voice_assistant_manager import avatar
@@ -37,6 +39,9 @@ async def test_the_page_lists_an_assistants_avatars(hass, page, engines, sent):
             "enabled": True,
             "avatar_id": "",
             "entity_id": avatar_id,
+            "elevenlabs_voice": "",
+            "elevenlabs_model": "eleven_v3",
+            "elevenlabs_key_set": False,
         }
     ]
 
@@ -267,3 +272,91 @@ async def test_something_that_is_not_a_satellite_is_not_saved(hass, page):
 
     assert result["ok"] is False
     assert "avatar_connected_on" not in entry.options["advanced"]
+
+
+# ElevenLabs, for a face that follows the reply (elevenlabs.py)
+
+ELEVEN = {**FORM, "elevenlabs_voice": "Voice123", "elevenlabs_key": "sk-secret"}
+
+
+async def test_an_elevenlabs_voice_and_key_are_saved_and_the_key_is_never_shown(
+    hass, page, engines, sent
+):
+    entry = await add_router(hass)
+
+    result = await page.ok("save_avatar", entry_id=entry.entry_id, avatar=ELEVEN)
+
+    (subentry,) = entry.subentries.values()
+    assert subentry.data[avatar.CONF_ELEVENLABS_KEY] == "sk-secret"
+    row = result["router"]["avatars"][0]
+    assert (row["elevenlabs_voice"], row["elevenlabs_model"], row["elevenlabs_key_set"]) == (
+        "Voice123", "eleven_v3", True
+    )
+    assert "sk-secret" not in str(result)
+
+
+async def test_saving_without_typing_the_key_again_keeps_it(hass, page, engines, sent):
+    entry = await add_router(hass)
+    await page.ok("save_avatar", entry_id=entry.entry_id, avatar=ELEVEN)
+    (subentry_id,) = entry.subentries
+
+    await page.ok(
+        "save_avatar",
+        entry_id=entry.entry_id,
+        subentry_id=subentry_id,
+        avatar={**ELEVEN, "elevenlabs_key": "", "elevenlabs_model": "eleven_multilingual_v2"},
+    )
+
+    data = entry.subentries[subentry_id].data
+    assert (data[avatar.CONF_ELEVENLABS_KEY], data[avatar.CONF_ELEVENLABS_MODEL]) == (
+        "sk-secret", "eleven_multilingual_v2"
+    )
+
+
+async def test_clearing_the_voice_forgets_the_key(hass, page, engines, sent):
+    entry = await add_router(hass)
+    await page.ok("save_avatar", entry_id=entry.entry_id, avatar=ELEVEN)
+    (subentry_id,) = entry.subentries
+
+    await page.ok(
+        "save_avatar",
+        entry_id=entry.entry_id,
+        subentry_id=subentry_id,
+        avatar={**FORM, "elevenlabs_voice": "", "elevenlabs_key": ""},
+    )
+
+    assert avatar.CONF_ELEVENLABS_KEY not in entry.subentries[subentry_id].data
+
+
+@pytest.mark.parametrize(
+    ("changes", "field"),
+    [
+        ({"elevenlabs_voice": "", "elevenlabs_key": "sk-1"}, "elevenlabs_voice"),
+        ({"elevenlabs_voice": "Voice123", "elevenlabs_key": ""}, "elevenlabs_key"),
+        ({"elevenlabs_voice": "../x", "elevenlabs_key": "sk-1"}, "elevenlabs_voice"),
+        ({**ELEVEN, "elevenlabs_model": "v3 please"}, "elevenlabs_model"),
+        ({**ELEVEN, "elevenlabs_key": "two words"}, "elevenlabs_key"),
+    ],
+)
+async def test_an_incomplete_or_odd_elevenlabs_setting_is_refused(
+    hass, page, engines, changes, field
+):
+    entry = await add_router(hass)
+
+    result = await page.ok("save_avatar", entry_id=entry.entry_id, avatar={**FORM, **changes})
+
+    assert result["ok"] is False
+    assert field in result["errors"]
+    assert entry.subentries == {}
+
+
+async def test_an_avatar_without_elevenlabs_keeps_its_settings_as_before(
+    hass, page, engines, sent
+):
+    entry = await add_router(hass)
+
+    result = await page.ok("save_avatar", entry_id=entry.entry_id, avatar=FORM)
+
+    (subentry,) = entry.subentries.values()
+    assert avatar.CONF_ELEVENLABS_VOICE not in subentry.data
+    assert result["router"]["avatars"][0]["elevenlabs_key_set"] is False

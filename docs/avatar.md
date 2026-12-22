@@ -271,9 +271,55 @@ Home Assistant's own Assist window shows the tags while such a reply streams in.
 Assistant keeps the speech of a short reply by its shown text, so the same sentence with
 other tags is spoken as it was the first time.
 
+### The face follows the emotion in the reply
+
+**Experimental.** Normally a reply keeps one face from start to end. With **Face follows the
+emotion in the reply** on under Advanced (off by default), the face changes at each tag in the
+reply, at the moment the voice reaches it:
+
+- **Which face.** Each tag gets the closest face the assistant has: the whole tag, then each
+  part between commas, then each word, as an emotion tag or through the face table above.
+  `[sad]` gives sad, `[laughs softly]` gives laughing. A tag with no fitting face is skipped,
+  and the face stays as it was until a tag that fits. A face the avatar has no frames for is
+  skipped by LiveTalking the same way.
+- **When.** With an ElevenLabs voice on the avatar (below), each change starts where the last
+  word before its tag ends in the speech, by the timings ElevenLabs sends with the audio. Without one, the change is
+  placed by its sentence: at the pause in the speech that follows that sentence.
+- **It needs "Pass audio tags to the voice" on,** so that tags in the middle of a reply reach
+  the voice. A tag with no words after it at the end of a reply is left out (see above), so
+  it changes nothing.
+- **Every way the avatar speaks** sends the changes: replies on satellites in avatar mode, the
+  chat show on a TV or on the phone, and a talk on the Voice Manager page. A satellite that
+  plays the reply itself, not through a stream, gets only the opening face.
+- **It needs a LiveTalking that can.** One that cannot ignores the changes, and every reply
+  keeps one face as before. Switch the setting off to go back to one face per reply.
+  LiveTalking's admin page has its own switch, **Face changes**, for all assistants at once.
+- **Faces change with a short cross-fade** of about a quarter of a second.
+
+#### An ElevenLabs voice for exact timing
+
+The engine Home Assistant speaks through does not say when each word is spoken. ElevenLabs
+can, so an avatar can be given its own ElevenLabs voice, under **Change** on the avatar:
+
+| Setting | What it does |
+| --- | --- |
+| ElevenLabs voice ID | The ID of the voice, from its page in your ElevenLabs account. Leave empty to speak through the engine as usual. |
+| ElevenLabs model | Empty for `eleven_v3`, the model that performs audio tags such as `[laughs]`. |
+| ElevenLabs API key | Your own key. It is stored with the avatar and never shown again: the field says it is saved. Leave it empty to keep it; type a new one to replace it. |
+
+With these set and the face following the reply, the avatar speaks with ElevenLabs instead of
+its engine. The reply is asked for a sentence or a few at a time, the next while the current
+one plays, so it starts as soon as the first sentence is written. The engine is still used
+for the avatar's languages and voice list.
+
+If ElevenLabs fails, the engine says what is left of the reply, without face changes. This
+needs an engine that gives MP3, like Home Assistant's own ElevenLabs and cloud voices; with
+another one, a reply ElevenLabs could not speak is not spoken, and the log says why. The key
+is sent only to ElevenLabs, and never logged.
+
 ## What it never does
 
-- **It never changes the audio.** The engine's audio is passed on as it comes, and the copy is sent after the clip is complete, from a background task. Only the first piece of a reply may wait, up to 0.3 seconds, while a satellite's avatar is opened. The text the engine gets can differ a little from what is shown: audio tags are put back for a voice that takes them, tags without words are left out, and when a reply pauses after a finished sentence, the engine is made to speak that sentence at once.
+- **It never changes the audio.** The engine's audio (or, with [an ElevenLabs voice](#an-elevenlabs-voice-for-exact-timing), ElevenLabs') is passed on as it comes, and the copy is sent after the clip is complete, from a background task. Only the first piece of a reply may wait, up to 0.3 seconds, while a satellite's avatar is opened. The text the engine gets can differ a little from what is shown: audio tags are put back for a voice that takes them, tags without words are left out, and when a reply pauses after a finished sentence, the engine is made to speak that sentence at once.
 - **It never fails the speech.** If LiveTalking cannot be reached or answers oddly, the log shows one warning per outage, and the satellite speaks as usual. What was said is never logged.
 - **It never invents a fallback.** If the avatar's engine no longer exists, the avatar offers no languages, so Home Assistant refuses the request ("does not support language"), and nothing is spoken until you choose an engine again. An error from the engine reaches Home Assistant unchanged.
 

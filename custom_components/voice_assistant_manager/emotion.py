@@ -113,6 +113,18 @@ def voice_tags_on(entry: Any) -> bool:  # Any: a ConfigEntry, or a stand-in
     return isinstance(advanced, Mapping) and advanced.get(CONF_VOICE_TAGS) is True
 
 
+# The setting under Advanced: whether the avatar's face follows every tag of a reply, at
+# the moment it is said (face_timeline.py), instead of keeping the opening face. A
+# LiveTalking that does not know face changes ignores them.
+CONF_FACE_FOLLOWS: Final = "face_follows"
+
+
+def face_follows_on(entry: Any) -> bool:  # Any: a ConfigEntry, or a stand-in
+    """Whether the assistant's avatar changes its face with each tag of a reply."""
+    advanced = (getattr(entry, "options", None) or {}).get("advanced")
+    return isinstance(advanced, Mapping) and advanced.get(CONF_FACE_FOLLOWS) is True
+
+
 # The setting under Advanced: which face an opening audio tag gives, one "face: tag, tag"
 # per line. Used when a reply does not start with a face tag.
 CONF_FACE_FOR_TAGS: Final = "face_for_tags"
@@ -130,6 +142,11 @@ MAX_OPENING_CHARS: Final = 200
 
 def _tag_words(tag: str) -> str:
     return " ".join(tag.lower().split())
+
+
+# For face_timeline.py, which reads every tag of a reply.
+AUDIO_TAG: Final = _AUDIO_TAG
+tag_words = _tag_words
 
 
 def _face_lines(raw: str) -> list[tuple[str, list[str]]]:
@@ -635,10 +652,11 @@ class EmotionSender:
     async def async_send(
         self, base_url: str, avatar_id: str, emotion: Emotion, why: str = ""
     ) -> None:
+        body: dict[str, Any] = {"avatar_id": avatar_id, "emotion": emotion}
         try:
             async with async_get_clientsession(self._hass).post(
                 f"{base_url}/set_emotion",
-                json={"avatar_id": avatar_id, "emotion": emotion},
+                json=body,
                 timeout=aiohttp.ClientTimeout(total=SEND_TIMEOUT),
                 allow_redirects=False,
             ) as response:

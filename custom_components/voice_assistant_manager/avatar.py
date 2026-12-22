@@ -15,7 +15,7 @@ import json
 import logging
 import re
 import wave
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from http import HTTPStatus
 from typing import Any, Final, TypeGuard
 from urllib.parse import urlsplit
@@ -40,6 +40,11 @@ CONF_URL = "url"
 CONF_ENABLED = "enabled"
 # The LiveTalking avatar a device asks for; empty for the server's default.
 CONF_AVATAR_ID = "avatar_id"
+# ElevenLabs, for an avatar whose face follows the reply (elevenlabs.py, face_timeline.py).
+# Kept only while a voice is set; the key is never sent to the settings page.
+CONF_ELEVENLABS_VOICE = "elevenlabs_voice"
+CONF_ELEVENLABS_MODEL = "elevenlabs_model"
+CONF_ELEVENLABS_KEY = "elevenlabs_key"
 
 # A clip bigger than this is not copied or sent: a few minutes of speech at most.
 MAX_CLIP_BYTES = 10 * 1024 * 1024
@@ -335,17 +340,21 @@ class LiveTalkingClient:
         skip: frozenset[str] = frozenset(),
         avatar_id: str = "",
         at_most: int = DEFAULT_MAX_SESSIONS,
+        faces: Sequence[Mapping[str, Any]] = (),
     ) -> int:
         """Stop what each viewer's avatar says and play the clip. Returns the viewer count.
 
         Sessions in `skip` are left alone, and with an `avatar_id` so are sessions showing
         another avatar (see choose_viewers). No more than `at_most` sessions get the clip.
+        `faces` are the face changes through the clip (see async_say).
         """
         session_ids = choose_viewers(await self._async_sessions(), skip, avatar_id, at_most)
         for session_id in session_ids:
             await self._async_post("/interrupt_talk", json={"sessionid": session_id})
             form = aiohttp.FormData()
             form.add_field("sessionid", session_id)
+            if faces:
+                form.add_field("faces", json.dumps(list(faces)))
             form.add_field("file", audio, filename=f"speech.{extension}")
             await self._async_post("/humanaudio", data=form)
         return len(session_ids)
@@ -373,12 +382,15 @@ class LiveTalkingClient:
         audio: bytes,
         emotion: str | None = None,
         reply_id: str | None = None,
+        faces: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         """Stop what one session says and have it say the clip, with the emotion if given.
 
         LiveTalking applies an upload's emotion to that upload's audio only; one that does
         not know emotions ignores the field. The reply id names the clip in the cues of a
         recording (chat_record.py); a LiveTalking that does not record ignores it too.
+        `faces` change the face through the clip (face_timeline.change); a LiveTalking that
+        does not know them ignores the field.
         """
         await self._async_post("/interrupt_talk", json={"sessionid": session_id})
         form = aiohttp.FormData()
@@ -387,6 +399,8 @@ class LiveTalkingClient:
             form.add_field("emotion", emotion)
         if reply_id is not None:
             form.add_field("reply_id", reply_id)
+        if faces:
+            form.add_field("faces", json.dumps(list(faces)))
         form.add_field("file", audio, filename=f"speech.{extension}")
         await self._async_post("/humanaudio", data=form)
 
@@ -589,6 +603,7 @@ class AvatarSender:
         audio: bytes,
         options: Mapping[str, Any],
         avatar_id: str = "",
+        faces: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         try:
             clip = prepare_clip(extension, audio, options)
@@ -617,6 +632,7 @@ class AvatarSender:
                 async with asyncio.timeout(TOTAL_TIMEOUT):
                     played = await client.async_play(
                         *clip, own_sessions(self._hass), avatar_id, max_sessions(self._hass),
+                        faces=faces,
                     )
             except (aiohttp.ClientError, TimeoutError, LiveTalkingError) as err:
                 self._log_failure(err)

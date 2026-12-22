@@ -312,6 +312,8 @@ class ReplyFeed:
         broke: Callable[[], None] | None = None,
     ) -> None:
         self._hass = hass
+        # Face changes not sent yet: each goes before the next audio (see face()).
+        self._faces: list[dict[str, Any]] = []
         # Told when the reply broke off, so that the assistant can say so (incidents.py).
         self._broke = broke or (lambda: None)
         # Whether the assistant's turn still runs; None for a clip that is already whole.
@@ -363,6 +365,20 @@ class ReplyFeed:
             if not ready:
                 await self._async_release()
         return ready
+
+    def face(self, change: Mapping[str, Any]) -> None:
+        """Change the face at `change["at_s"]` seconds into the reply (face_timeline.change).
+
+        Sent before the next audio. LiveTalking goes by the time, not by when it arrives;
+        one that does not know face changes ignores them.
+        """
+        if not self._stopped:
+            self._faces.append({"type": "face", **change})
+
+    async def _async_send_faces(self) -> None:
+        assert self._socket is not None  # noqa: S101
+        while self._faces:
+            await self._socket.send_json(self._faces.pop(0))
 
     def write(self, audio: bytes) -> None:
         if self._stopped:
@@ -516,6 +532,7 @@ class ReplyFeed:
                 )
             try:
                 async with asyncio.timeout(SEND_TIMEOUT):
+                    await self._async_send_faces()
                     await self._socket.send_bytes(pcm)
             except TimeoutError:
                 _LOGGER.warning(
@@ -528,6 +545,7 @@ class ReplyFeed:
                 return
             self._sent_bytes += len(pcm)
         if not self._stopped:
+            await self._async_send_faces()
             await self._socket.send_json({"type": "end"})
 
     async def _async_listen(self) -> None:

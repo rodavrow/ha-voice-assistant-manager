@@ -30,6 +30,9 @@ from . import photo as photos
 from .announce import writer_agent
 from .avatar import (
     CONF_AVATAR_ID,
+    CONF_ELEVENLABS_KEY,
+    CONF_ELEVENLABS_MODEL,
+    CONF_ELEVENLABS_VOICE,
     CONF_ENABLED,
     CONF_ENGINE,
     CONF_URL,
@@ -50,6 +53,7 @@ from .chat_show import (
 )
 from .chat_text import ChatLimits
 from .const import DOMAIN, PERSON_SECTION
+from .elevenlabs import DEFAULT_MODEL
 from .favorites import (
     HOUSEHOLD,
     LIST_KEYS,
@@ -205,6 +209,10 @@ def _avatars(hass: HomeAssistant, entry: ConfigEntry) -> list[dict[str, Any]]:
             "enabled": bool(sub.data.get(CONF_ENABLED)),
             "avatar_id": str(sub.data.get(CONF_AVATAR_ID) or ""),
             "entity_id": registry.async_get_entity_id("tts", DOMAIN, sub_id),
+            "elevenlabs_voice": str(sub.data.get(CONF_ELEVENLABS_VOICE) or ""),
+            "elevenlabs_model": str(sub.data.get(CONF_ELEVENLABS_MODEL) or "") or DEFAULT_MODEL,
+            # Never the key itself.
+            "elevenlabs_key_set": bool(sub.data.get(CONF_ELEVENLABS_KEY)),
         }
         for sub_id, sub in entry.subentries.items()
         if sub.subentry_type == AVATAR
@@ -1144,6 +1152,9 @@ _AVATAR_FORM = vol.Schema(
         vol.Required("url"): str,
         vol.Optional("enabled", default=True): bool,
         vol.Optional("avatar_id", default=""): str,
+        vol.Optional("elevenlabs_voice", default=""): str,
+        vol.Optional("elevenlabs_model", default=""): str,
+        vol.Optional("elevenlabs_key", default=""): str,
     }
 )
 
@@ -1186,7 +1197,8 @@ async def ws_save_avatar(
     except vol.Invalid as err:
         connection.send_result(msg["id"], _refused(f"This avatar cannot be saved: {err}"))
         return
-    title, data, errors = validate_avatar(hass, values, entry.title)
+    previous = subentry.data if subentry is not None else None
+    title, data, errors = validate_avatar(hass, values, entry.title, previous)
     if errors:
         texts = {field: await _avatar_error_text(hass, key) for field, key in errors.items()}
         connection.send_result(msg["id"], {"ok": False, "errors": texts})
