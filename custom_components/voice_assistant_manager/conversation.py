@@ -78,22 +78,19 @@ from .favorites_play import (
 )
 from .helpers import speech_text
 from .incidents import Reason
+from .known_facts import OTHER_PERSON, facts_about, person_name
 from .memory import (
     MEMORY_FULL_RULE,
     REMEMBER_RULE,
     REMEMBER_RULE_REMINDERS,
     Exchange,
-    MemoryItem,
     MemorySettings,
     Person,
     active_memory_settings,
     async_run_extraction,
     entry_key,
     get_loaded_memory,
-    global_key,
-    memory_block,
     router_agent_ids,
-    shared_list_ok,
     should_extract,
 )
 from .panel import speaker_overrides
@@ -190,7 +187,6 @@ MAX_REQUEST_CHARS = 2000
 TOO_LONG_LINE = "Sorry, that is too long for me. Please say it in fewer words."
 SETTINGS_KEY = PERSON_SECTION
 DEFAULT_MATCH_WITHIN = float(const.DEFAULT_MATCH_WITHIN)
-OTHER_PERSON: dict[Person, Person] = {"owner": "wife", "wife": "owner"}
 # How the settings screen calls each person, for one who has no name.
 PERSON_NUMBER = {"owner": "Person 1", "wife": "Person 2"}
 
@@ -416,43 +412,7 @@ class PersonaRouter(conversation.ConversationEntity):
         return memory is None or memory.has_room(entry_key(self._entry.entry_id, who))
 
     def _person_name(self, person: Person) -> str:
-        section = self._entry.options.get(SETTINGS_KEY[person]) or {}
-        return str(section.get("name") or "").strip()
-
-    def _memory_block(self, who: Person, name: str, settings: MemorySettings) -> str:
-        """What this assistant remembers about one person. Reads memory only, no I/O."""
-        try:
-            memory = get_loaded_memory(self.hass)
-            if memory is None:
-                return ""
-
-            def lists(person: Person, shareable_only: bool = False) -> list[list[MemoryItem]]:
-                found = [memory.items(entry_key(self._entry.entry_id, person))]
-                # Only while the person is the same in every router using the shared lists.
-                shared = settings.use_global and shared_list_ok(self.hass, person)
-                found.append(memory.items(global_key(person)) if shared else [])
-                if shareable_only:
-                    found = [[i for i in items if not i.get("private")] for items in found]
-                return found
-
-            blocks = [memory_block(name, *lists(who), max_items=settings.max_items)]
-            if settings.shared:
-                # What the other named person told this assistant, unless they asked
-                # to keep it private.
-                other = OTHER_PERSON[who]
-                blocks.append(
-                    memory_block(
-                        self._person_name(other),
-                        *lists(other, shareable_only=True),
-                        max_items=settings.max_items,
-                        other=True,
-                    )
-                )
-            return "\n\n".join(block for block in blocks if block)
-        except Exception:  # noqa: BLE001 - memory must never cost the person their persona
-            _LOGGER.exception("Could not read memory, answering without it")
-            incidents.note(self.hass, Reason.MEMORY_NOT_READ)
-            return ""
+        return person_name(self._entry, person)
 
     def _reminder_settings(self) -> dict[str, Any]:
         """The Reminders section of the settings, or {} when reminders are off."""
@@ -611,7 +571,7 @@ class PersonaRouter(conversation.ConversationEntity):
             memory = ""
             memory_settings = self._memory_settings()
             if memory_settings is not None:
-                memory = self._memory_block(who, name, memory_settings)
+                memory = facts_about(self.hass, self._entry, who, name, memory_settings)
                 # The rule promises a save, so it is only given while the memory agent is safe.
                 if self._memory_saves(memory_settings):
                     timed = REMEMBER_RULE_REMINDERS if self._reminder_settings() else ""

@@ -125,7 +125,7 @@ async def test_regression_review_2_failing_memory_read_keeps_the_persona(hass: H
     with (
         agents.patched(),
         patch(
-            "custom_components.voice_assistant_manager.conversation.memory_block",
+            "custom_components.voice_assistant_manager.known_facts.memory_block",
             side_effect=RuntimeError("bad data"),
         ),
     ):
