@@ -21,7 +21,7 @@ python -m venv .venv
 
 ## Checks
 
-Every push and pull request runs the tests, a linter, a type check and a dependency audit on GitHub (`.github/workflows/ci.yml`). To run the same checks yourself:
+The tests, a linter, a type check and a dependency audit run on your own machine, on the newest Home Assistant only, before a change is pushed. GitHub does not repeat them; the same checks can be started there by hand (Actions > CI > Run workflow).
 
 ```
 .venv/bin/python -m pip install -r requirements-dev.txt
