@@ -355,6 +355,21 @@ async def test_the_face_of_a_later_answer_counts_the_silence_sent_before_it(line
     assert live.reply.faces == [{"emotion": "happy", "at_s": round(padded, 3)}]
 
 
+async def test_regression_late_words_of_an_interrupted_answer_give_no_face(line, eleven, live):
+    """They were taken for the words of the next answer, whose faces then came late."""
+    await started(line)
+    await eleven.speaks(SPEECH, 1)
+    await until(lambda: live.reply.pcm)
+
+    await eleven.says("interruption", {"event_id": 2})
+    await eleven.says("agent_response", {"agent_response": "[laughs] Marmalade."})
+    await until(lambda: any(m.get("text") == "Marmalade." for m in line.told))
+    await eleven.speaks(SPEECH, 3, "[happy] Toast.", 30)
+
+    await until(lambda: len(live.replies) == 2 and live.reply.faces)
+    assert live.reply.faces == [{"emotion": "happy", "at_s": 0.0}]
+
+
 async def test_after_an_interruption_the_face_counts_from_the_new_reply(line, eleven, live):
     await started(line)
     await eleven.speaks(SPEECH, 1)

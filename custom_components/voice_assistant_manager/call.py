@@ -30,7 +30,6 @@ from .avatar import CONF_CALL_AGENT, CONF_ELEVENLABS_KEY
 from .call_faces import CallFaces, Placed
 from .call_voice import AvatarLost, AvatarVoice
 from .elevenlabs_agent import (
-    OUTPUT_RATE,
     AgentError,
     Answered,
     Conversation,
@@ -104,6 +103,8 @@ class Call:
         self._last_loud: float | None = None
         # The words of the answer being said: set once they came. None between answers.
         self._words: asyncio.Event | None = None
+        # An interrupted answer's words have not come yet. They are not those of the next one.
+        self._words_dropped = False
         # Where that answer started, in seconds of the call's speech, and when.
         self._started_at = 0.0
         self._first_audio = 0.0
@@ -202,6 +203,7 @@ class Call:
                 _LOGGER.debug("Call: interrupted with about %.1f s left to say", left)
                 self._said_from = event.event_id
                 self._voice.interrupt()
+                self._words_dropped = self._words is not None and not self._words.is_set()
                 self._words = None
             elif isinstance(event, Heard):
                 _LOGGER.debug("Call: words heard with about %.1f s left to say", left)
@@ -226,6 +228,7 @@ class Call:
     def _say(self, speech: Speech) -> None:
         if speech.event_id < self._said_from:
             return
+        self._words_dropped = False
         self._answer_words()
         at = self._voice.position
         if at == self._started_at:
@@ -238,14 +241,16 @@ class Call:
             )
             self._last_loud = None
         if self._faces is not None:
-            seconds = len(speech.pcm) / (2 * OUTPUT_RATE)
-            self._show(self._faces.spoken(speech.timings, at, seconds))
+            self._show(self._faces.spoken(speech.timings, at))
         self._voice.say(speech.pcm)
 
     def _answered(self, answer: Answered) -> None:
         self._tell({"type": "reply", "text": strip_audio_tags(answer.text)})
         if answer.corrected:
             # Only what is left of an answer that was interrupted: its faces are done.
+            return
+        if self._words_dropped:
+            self._words_dropped = False
             return
         words = self._answer_words()
         words_late = self._voice.position > self._started_at

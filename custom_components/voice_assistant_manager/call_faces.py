@@ -25,8 +25,6 @@ from .face_timeline import (
 # How long a spoken letter takes, about, for a voice that brings no timings. On the short
 # side: a face a little early looks better than one that is late.
 LETTER_SECONDS: Final = 0.065
-# Timings that end this much later than their piece of audio do not count from its start.
-_SLACK: Final = 0.25
 
 Placed = list[tuple[str, float]]
 
@@ -57,12 +55,14 @@ class CallFaces:
         """What each tag of `text` does to the face, for the log. No spoken words."""
         return tag_report(text, self._accepted, self._table)
 
-    def spoken(self, timings: Sequence[Timed], at: float, seconds: float) -> Placed:
-        """A piece of the voice, from `at` and `seconds` long, with its timings if any."""
+    def spoken(self, timings: Sequence[Timed], at: float) -> Placed:
+        """A piece of the voice that starts at `at`, with its timings if any."""
         self._has_audio = True
         if timings:
-            # Some voices time each piece from its own start, others the whole answer.
-            offset = at if timings[-1][2] <= seconds + _SLACK else self._start
+            # Some voices time each piece from its own start, others the whole answer: then
+            # the first time is about where the piece is in the answer, and not about 0.
+            # Where they end tells nothing: they can run on after the audio of their piece.
+            offset = self._start if timings[0][1] > (at - self._start) / 2 else at
             self._timings += [(char, offset + s, offset + e) for char, s, e in timings]
         return self._place()
 
