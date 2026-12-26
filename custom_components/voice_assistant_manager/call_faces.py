@@ -19,10 +19,12 @@ from .face_timeline import (
     letters_before,
     seconds_before,
     spoken_letters,
+    tag_report,
 )
 
-# How long a spoken letter takes, about, for a voice that brings no timings.
-LETTER_SECONDS: Final = 0.065
+# How long a spoken letter takes, about, for a voice that brings no timings: measured on
+# ElevenLabs speech with timings, pauses included.
+LETTER_SECONDS: Final = 0.075
 # Timings that end this much later than their piece of audio do not count from its start.
 _SLACK: Final = 0.25
 
@@ -50,6 +52,10 @@ class CallFaces:
         """The answer's words, or more of them, with their tags."""
         self._text = f"{self._text} {text}" if self._text else text
         return self._place()
+
+    def report(self, text: str) -> str:
+        """What each tag of `text` does to the face, for the log. No spoken words."""
+        return tag_report(text, self._accepted, self._table)
 
     def spoken(self, timings: Sequence[Timed], at: float, seconds: float) -> Placed:
         """A piece of the voice, from `at` and `seconds` long, with its timings if any."""

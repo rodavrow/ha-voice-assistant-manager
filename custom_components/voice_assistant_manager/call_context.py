@@ -42,9 +42,9 @@ CALL_RULES: Final = (
 
 # With the setting for faces on: the tags are what moves the avatar's face.
 _FACE_RULE: Final = (
-    "Show how you feel with audio tags in square brackets, such as [happy], right before the "
-    "words they belong to. They are not read aloud, and change your voice and your face. "
-    "Your faces are: {faces}."
+    "Show how you feel with audio tags in square brackets, right before the words they belong "
+    "to. They are not read aloud, and change your voice and your face. Use only these tags, "
+    "since any other leaves your face as it was: {tags}."
 )
 
 
@@ -64,7 +64,8 @@ def _memories(hass: HomeAssistant, entry: ConfigEntry, caller: MyRouter) -> str:
 def _face_rule(entry: ConfigEntry) -> str:
     if not emotion.face_follows_on(entry):
         return ""
-    return _FACE_RULE.format(faces=", ".join(sorted(emotion.accepted_emotions(entry))))
+    tags = sorted(emotion.accepted_emotions(entry) | emotion.face_table(entry).keys())
+    return _FACE_RULE.format(tags=", ".join(f"[{tag}]" for tag in tags))
 
 
 def variables(

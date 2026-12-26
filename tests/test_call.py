@@ -316,7 +316,7 @@ async def test_an_unknown_or_broken_message_is_no_problem(line, eleven, live):
 # The face
 
 
-async def test_the_face_changes_with_the_tags_and_the_text_is_shown_without_them(
+async def test_the_face_changes_with_the_tags_and_are_shown_in_the_text(
     line, eleven, live
 ):
     await started(line)
@@ -327,7 +327,19 @@ async def test_the_face_changes_with_the_tags_and_the_text_is_shown_without_them
     await until(lambda: len(live.reply.faces) == 2)
     assert live.reply.faces[0] == {"emotion": "happy", "at_s": 0.0}
     assert live.reply.faces[1] == {"emotion": "laughing", "at_s": 0.1}
-    assert line.told[-1] == {"type": "reply", "text": "Ab. Cd."}
+    assert line.told[-1] == {"type": "reply", "text": "[happy] Ab. [laughs] Cd."}
+
+
+async def test_the_log_tells_what_each_tag_did_and_not_what_was_said(line, eleven, caplog):
+    caplog.set_level(logging.DEBUG, logger="custom_components.voice_assistant_manager")
+    await started(line)
+
+    await eleven.speaks(SPEECH, 1)
+    await eleven.says("agent_response", {"agent_response": "[happy] Marmalade. [warmly] Toast."})
+
+    await until(lambda: "[warmly] -> no fitting face" in caplog.text)
+    assert "[happy] -> happy" in caplog.text
+    assert "Marmalade" not in caplog.text
 
 
 async def test_the_face_of_a_later_answer_counts_the_silence_sent_before_it(line, eleven, live):
@@ -756,7 +768,8 @@ async def test_the_agent_is_told_which_faces_it_has_when_the_face_follows(
 
     text = await told_the_agent(hass, hass_ws_client, jeeves, eleven)
 
-    assert ("Your faces are: angry, happy" in text) is follows
+    # A face of its own, and a tag that the face table gives one.
+    assert ("[happy]" in text and "[excited]" in text) is follows
 
 
 async def test_the_agent_knows_what_the_assistant_remembers(
