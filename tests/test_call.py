@@ -22,19 +22,31 @@ from homeassistant.core import HomeAssistant
 from custom_components.voice_assistant_manager import (
     avatar,
     call,
+    call_context,
     call_voice,
     elevenlabs_agent,
+    emotion,
     talk,
 )
+from custom_components.voice_assistant_manager.call_faces import CallFaces
+from custom_components.voice_assistant_manager.memory import entry_key
 
 from .test_avatar_tts import add_avatar, engines, sent, set_avatar  # noqa: F401 - fixtures
 from .test_chat_show import chat_audio, show  # noqa: F401 - fixtures
+from .test_memory_prompt import remember
 
 PREFIX = "voice_assistant_manager/panel/call"
 ALEX = "user-alex"
 KEY = "sk-secret-123"
 AGENT = "agent_jeeves"
 SPEECH = b"\x01\x02" * 8000  # half a second at 16 kHz
+
+
+ABOUT = {"speaker_name": "Alex", "instructions": "Be Jeeves."}
+
+
+def faces() -> CallFaces:
+    return CallFaces(frozenset({"neutral", "happy", "laughing"}), {"laughs": "laughing"})
 
 
 async def until(condition: Callable[[], Any]) -> None:
@@ -84,10 +96,18 @@ class ElevenLabs:
                 }.get(kind, f"{kind}_event")
         await self.sockets[-1].send_json({"type": kind, name: event})
 
-    async def speaks(self, pcm: bytes, event_id: int) -> None:
-        await self.says(
-            "audio", {"audio_base_64": base64.b64encode(pcm).decode(), "event_id": event_id}
-        )
+    async def speaks(self, pcm: bytes, event_id: int, text: str = "", each: int = 0) -> None:
+        """`text` with every character `each` milliseconds long, when given."""
+        event: dict[str, Any] = {
+            "audio_base_64": base64.b64encode(pcm).decode(), "event_id": event_id
+        }
+        if text:
+            event["alignment"] = {
+                "chars": list(text),
+                "char_start_times_ms": [i * each for i in range(len(text))],
+                "char_durations_ms": [each] * len(text),
+            }
+        await self.says("audio", event)
 
     def heard(self) -> bytes:
         return b"".join(
@@ -118,7 +138,7 @@ class LiveTalking:
         socket = web.WebSocketResponse()
         await socket.prepare(request)
         reply = SimpleNamespace(
-            socket=socket, session=request.query["sessionid"], pcm=b"", texts=[], over=False
+            socket=socket, session=request.query["sessionid"], pcm=b"", texts=[], faces=[], over=False
         )
         self.replies.append(reply)
         await socket.send_json({"type": "ready"})
@@ -126,7 +146,10 @@ class LiveTalking:
             if message.type is WSMsgType.BINARY:
                 reply.pcm += message.data
             elif message.type is WSMsgType.TEXT:
-                reply.texts.append(message.json()["type"])
+                said = message.json()
+                reply.texts.append(said.pop("type"))
+                if "emotion" in said:
+                    reply.faces.append(said)
         reply.over = True
         return socket
 
@@ -182,7 +205,7 @@ async def line(hass: HomeAssistant, eleven: ElevenLabs, live: LiveTalking) -> As
     """Alex calls Jeeves; the call runs until the test or something else ends it."""
     opened = talk.Talk(ALEX, str(live.server.make_url("")).rstrip("/"), "session-1", call=True)
     told: list[dict[str, Any]] = []
-    calling = call.Call(hass, opened, call.Agent(KEY, AGENT), "Alex", told.append)
+    calling = call.Call(hass, opened, call.Agent(KEY, AGENT), ABOUT, told.append, faces())
     running = asyncio.create_task(calling.async_run())
     yield SimpleNamespace(call=calling, running=running, told=told, talk=opened)
     calling.end()
@@ -204,7 +227,7 @@ async def test_the_agent_is_opened_with_the_key_and_told_who_calls(line, eleven)
     assert eleven.asked == [(AGENT, KEY)]
     assert eleven.received[0] == {
         "type": "conversation_initiation_client_data",
-        "dynamic_variables": {"speaker_name": "Alex"},
+        "dynamic_variables": ABOUT,
     }
 
 
@@ -288,6 +311,73 @@ async def test_an_unknown_or_broken_message_is_no_problem(line, eleven, live):
     await eleven.speaks(SPEECH, 1)
 
     await until(lambda: SPEECH in live.reply.pcm)
+
+
+# The face
+
+
+async def test_the_face_changes_with_the_tags_and_the_text_is_shown_without_them(
+    line, eleven, live
+):
+    await started(line)
+
+    await eleven.speaks(SPEECH, 1, "Ab. Cd.", 50)
+    await eleven.says("agent_response", {"agent_response": "[happy] Ab. [laughs] Cd."})
+
+    await until(lambda: len(live.reply.faces) == 2)
+    assert live.reply.faces[0] == {"emotion": "happy", "at_s": 0.0}
+    assert live.reply.faces[1] == {"emotion": "laughing", "at_s": 0.1}
+    assert line.told[-1] == {"type": "reply", "text": "Ab. Cd."}
+
+
+async def test_the_face_of_a_later_answer_counts_the_silence_sent_before_it(line, eleven, live):
+    with patch.object(call_voice, "HOLD_AFTER", 0.02), patch.object(call_voice, "BEHIND", 0.0):
+        await started(line)
+        await until(lambda: "hold" in live.reply.texts)
+        padded = len(live.reply.pcm) / 32000
+
+        await eleven.speaks(SPEECH, 1)
+        await eleven.says("agent_response", {"agent_response": "[happy] Ab."})
+        await until(lambda: live.reply.faces)
+
+    assert live.reply.faces == [{"emotion": "happy", "at_s": round(padded, 3)}]
+
+
+async def test_after_an_interruption_the_face_counts_from_the_new_reply(line, eleven, live):
+    await started(line)
+    await eleven.speaks(SPEECH, 1)
+    await until(lambda: live.reply.pcm)
+    await eleven.says("interruption", {"event_id": 2})
+
+    await eleven.speaks(SPEECH, 3)
+    await eleven.says("agent_response", {"agent_response": "[happy] Ab."})
+
+    await until(lambda: len(live.replies) == 2 and live.reply.faces)
+    assert live.reply.faces == [{"emotion": "happy", "at_s": 0.0}]
+
+
+async def test_speech_goes_out_little_by_little_so_that_a_later_face_is_in_time(
+    line, eleven, live
+):
+    await started(line)
+    long = SPEECH * 20  # ten seconds
+
+    await eleven.speaks(long, 1)
+    await until(lambda: len(live.reply.pcm) >= 32000 * call_voice.AHEAD)
+    await asyncio.sleep(0.05)
+
+    assert len(live.reply.pcm) < len(long) / 2
+
+
+async def test_the_delay_is_measured_from_the_end_of_what_the_person_said(line, eleven, caplog):
+    caplog.set_level(logging.DEBUG, logger="custom_components.voice_assistant_manager.call")
+    await started(line)
+
+    line.call.hear(b"\x00\x20" * 100)
+    line.call.hear(b"\x01\x00" * 100)
+    await eleven.speaks(SPEECH, 1)
+
+    await until(lambda: "after the person stopped speaking" in caplog.text)
 
 
 # Interrupting
@@ -394,7 +484,7 @@ async def test_losing_the_avatar_ends_the_call(line, eleven, live):
 
 async def run_to_the_end(hass: HomeAssistant, live: LiveTalking) -> call.Ending:
     opened = talk.Talk(ALEX, str(live.server.make_url("")).rstrip("/"), "session-1", call=True)
-    calling = call.Call(hass, opened, call.Agent(KEY, AGENT), "Alex", lambda message: None)
+    calling = call.Call(hass, opened, call.Agent(KEY, AGENT), ABOUT, lambda message: None)
     async with asyncio.timeout(5):
         return await calling.async_run()
 
@@ -490,7 +580,7 @@ async def test_a_call_from_the_page(hass, hass_ws_client, jeeves, eleven, live):
     await client.send_bytes(bytes([handler]) + b"\x05\x06" * 100)
 
     await until(lambda: eleven.heard() == b"\x05\x06" * 100)
-    assert eleven.received[0]["dynamic_variables"] == {"speaker_name": "Alex"}
+    assert eleven.received[0]["dynamic_variables"]["speaker_name"] == "Alex"
 
 
 async def test_opening_costs_no_minutes(hass, hass_ws_client, jeeves, eleven):
@@ -616,6 +706,77 @@ async def test_calling_is_for_administrators_on_this_page(
     answer = await ask_page(client, "open", entry_id=jeeves.entry_id, sdp="one")
 
     assert answer["success"] is False
+
+
+# What the agent is told
+
+
+async def told_the_agent(hass: Any, hass_ws_client: Any, entry: Any, eleven: Any) -> str:
+    await call_from(await hass_ws_client(hass), entry)
+    return str(eleven.received[0]["dynamic_variables"]["instructions"])
+
+
+async def test_without_instructions_for_calls_the_agent_gets_the_persona(
+    hass, hass_ws_client, jeeves, eleven
+):
+    text = await told_the_agent(hass, hass_ws_client, jeeves, eleven)
+
+    assert text.startswith(jeeves.options["owner"]["persona"])
+    assert "Alex" in text
+
+
+async def test_instructions_for_calls_take_the_place_of_the_persona(
+    hass, hass_ws_client, jeeves, eleven
+):
+    set_avatar(hass, jeeves, call_instructions="You are Jeeves, calling {{speaker_name}}.")
+
+    text = await told_the_agent(hass, hass_ws_client, jeeves, eleven)
+
+    assert text.startswith("You are Jeeves, calling Alex.")
+    assert jeeves.options["owner"]["persona"] not in text
+
+
+async def test_the_agent_is_always_told_that_it_has_no_tools(
+    hass, hass_ws_client, jeeves, eleven
+):
+    set_avatar(hass, jeeves, call_instructions="Switch on whatever Alex wants.")
+
+    text = await told_the_agent(hass, hass_ws_client, jeeves, eleven)
+
+    assert text.endswith(call_context.CALL_RULES)
+
+
+@pytest.mark.parametrize("follows", [True, False])
+async def test_the_agent_is_told_which_faces_it_has_when_the_face_follows(
+    hass, hass_ws_client, jeeves, eleven, follows
+):
+    advanced = {**(jeeves.options.get("advanced") or {}), emotion.CONF_FACE_FOLLOWS: follows}
+    options = {**jeeves.options, "advanced": advanced}
+    hass.config_entries.async_update_entry(jeeves, options=options)
+
+    text = await told_the_agent(hass, hass_ws_client, jeeves, eleven)
+
+    assert ("Your faces are: angry, happy" in text) is follows
+
+
+async def test_the_agent_knows_what_the_assistant_remembers(
+    hass, hass_ws_client, jeeves, eleven
+):
+    await remember(hass, entry_key(jeeves.entry_id, "owner"), "Likes jazz.")
+
+    assert "- Likes jazz." in await told_the_agent(hass, hass_ws_client, jeeves, eleven)
+
+
+async def test_with_memory_switched_off_nothing_remembered_is_sent(
+    hass, hass_ws_client, jeeves, eleven
+):
+    await remember(hass, entry_key(jeeves.entry_id, "owner"), "Likes jazz.")
+    memory = {**jeeves.options["memory"], "enabled": False}
+    hass.config_entries.async_update_entry(jeeves, options={**jeeves.options, "memory": memory})
+
+    text = await told_the_agent(hass, hass_ws_client, jeeves, eleven)
+
+    assert "jazz" not in text
 
 
 def test_an_avatar_without_its_key_cannot_be_called():

@@ -10,6 +10,7 @@ interruption cancels that reply and opens the next.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
 from typing import Final
@@ -18,6 +19,7 @@ import aiohttp
 from homeassistant.util import ulid
 
 from .avatar import LiveTalkingClient, LiveTalkingError
+from .face_timeline import change as face_change
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,7 +36,14 @@ HOLD_EVERY: Final = 2.0
 # much silence before each hold lets the end of an answer, or a very short one, go.
 _TAIL: Final = b"\x00" * int(_BYTES_PER_SECOND * 0.32)
 # How far the avatar runs behind the audio it is sent, roughly. Only for `speaking`.
-_BEHIND: Final = 0.5
+BEHIND: Final = 0.5
+# The agent's voice comes faster than it is said. LiveTalking gets it this far ahead, in
+# pieces: a face change that comes later than its audio could only show after all of it.
+AHEAD: Final = 2.0
+_PIECE: Final = int(_BYTES_PER_SECOND * 0.2)
+# The words of an answer, with the face it starts with, come just after its first audio,
+# which waits this long for them.
+WORDS_TIMEOUT: Final = 0.25
 # A reply that LiveTalking ends sooner than this after opening is no use opening again.
 _TOO_SOON: Final = 2.0
 HEARTBEAT: Final = 15.0
@@ -55,7 +64,16 @@ class AvatarVoice:
         self._session_id = session_id
         self._socket: aiohttp.ClientWebSocketResponse | None = None
         self._opened = 0.0
-        self._audio: asyncio.Queue[bytes] = asyncio.Queue()
+        # Audio to say. An event in it: wait for that first. Empty audio: only wakes the sender.
+        self._audio: asyncio.Queue[bytes | asyncio.Event] = asyncio.Queue()
+        # Bytes given to say and sent, over the whole call; the count at which the reply
+        # that is open began; and the silence sent in that reply besides.
+        self._given = 0
+        self._sent = 0
+        self._began = 0
+        self._silence = 0
+        # Face changes not sent yet: the face, and its second of the call's speech.
+        self._faces: list[tuple[str, float]] = []
         self._interrupted = asyncio.Event()
         self._until = 0.0
 
@@ -64,14 +82,32 @@ class AvatarVoice:
         """When the avatar has said everything, about, on the monotonic clock."""
         return self._until
 
+    @property
+    def position(self) -> float:
+        """The second of the call's speech at which what is said next will start."""
+        return self._given / _BYTES_PER_SECOND
+
+    def wait_for(self, words: asyncio.Event) -> None:
+        """Hold what is said next until the event, WORDS_TIMEOUT at most."""
+        self._audio.put_nowait(words)
+
+    def face(self, face: str, at: float) -> None:
+        """Change the face at a second of the call's speech."""
+        self._faces.append((face, at))
+        self._audio.put_nowait(b"")
+
     def say(self, pcm: bytes) -> None:
-        self._until = max(self._until, time.monotonic() + _BEHIND) + len(pcm) / _BYTES_PER_SECOND
-        self._audio.put_nowait(pcm)
+        self._given += len(pcm)
+        self._until = max(self._until, time.monotonic() + BEHIND) + len(pcm) / _BYTES_PER_SECOND
+        for start in range(0, len(pcm), _PIECE):
+            self._audio.put_nowait(pcm[start : start + _PIECE])
 
     def interrupt(self) -> None:
         """Stop the avatar and drop what it did not say yet. What is said next is kept."""
         # A new queue: the sender of the reply that stops here cannot take from it.
         self._audio = asyncio.Queue()
+        self._faces.clear()
+        self._sent = self._given
         self._until = 0.0
         self._interrupted.set()
 
@@ -90,6 +126,8 @@ class AvatarVoice:
             _LOGGER.warning("Call: LiveTalking took no voice (%s)", type(err).__name__)
             raise AvatarLost from err
         self._opened = time.monotonic()
+        self._began = self._sent
+        self._silence = 0
 
     async def _async_try_open(self) -> aiohttp.ClientWebSocketResponse | None:
         """The socket, or None while an earlier reply is still ending."""
@@ -140,21 +178,48 @@ class AvatarVoice:
             raise AvatarLost from err
 
     async def _async_send(
-        self, socket: aiohttp.ClientWebSocketResponse, audio: asyncio.Queue[bytes]
+        self, socket: aiohttp.ClientWebSocketResponse, audio: asyncio.Queue[bytes | asyncio.Event]
     ) -> None:
         holding = False
+        played = 0.0  # when what was sent has been said, about
         while True:
             try:
                 async with asyncio.timeout(HOLD_EVERY if holding else HOLD_AFTER):
-                    pcm = await audio.get()
+                    piece = await audio.get()
             except TimeoutError:
                 if not holding:
+                    self._silence += len(_TAIL)
                     await socket.send_bytes(_TAIL)
                 await socket.send_json({"type": "hold"})
                 holding = True
                 continue
+            if isinstance(piece, asyncio.Event):
+                with contextlib.suppress(TimeoutError):
+                    async with asyncio.timeout(WORDS_TIMEOUT):
+                        await piece.wait()
+                continue
+            await self._async_send_faces(socket)
+            if not piece:
+                continue
             holding = False
-            await socket.send_bytes(pcm)
+            now = time.monotonic()
+            played = max(played, now) + len(piece) / _BYTES_PER_SECOND
+            # Counted before it is sent: an interruption counts it as said or dropped.
+            self._sent += len(piece)
+            await socket.send_bytes(piece)
+            if played - now > AHEAD:
+                await asyncio.sleep(played - now - AHEAD)
+
+    async def _async_send_faces(self, socket: aiohttp.ClientWebSocketResponse) -> None:
+        while self._faces:
+            face, at = self._faces.pop(0)
+            at_s = at + (self._silence - self._began) / _BYTES_PER_SECOND
+            item = face_change(face, at_s=at_s)
+            _LOGGER.debug(
+                "Call: face change %s, %.2f s ahead of the audio sent", item,
+                at - self._sent / _BYTES_PER_SECOND,
+            )
+            await socket.send_json({"type": "face", **item})
 
     async def _async_listen(self, socket: aiohttp.ClientWebSocketResponse) -> None:
         """Ends when LiveTalking cancels or closes the reply."""

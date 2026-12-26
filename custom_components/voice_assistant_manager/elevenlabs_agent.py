@@ -19,6 +19,8 @@ from typing import Any, Final
 
 import aiohttp
 
+from .face_timeline import Timed
+
 _LOGGER = logging.getLogger(__name__)
 
 API: Final = "https://api.elevenlabs.io"
@@ -55,6 +57,8 @@ class Speech:
 
     pcm: bytes
     event_id: int
+    # When each character is said, in seconds; empty when the voice does not tell.
+    timings: tuple[Timed, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -73,9 +77,11 @@ class Heard:
 
 @dataclass(frozen=True)
 class Answered:
-    """What the agent says, or after an interruption what it got to say."""
+    """What the agent says, its audio tags included. `corrected` after an interruption: what
+    it got to say."""
 
     text: str
+    corrected: bool = False
 
 
 AgentEvent = Speech | Interrupted | Heard | Answered
@@ -91,6 +97,22 @@ def _event_id(event: Mapping[str, Any]) -> int:
     return value if isinstance(value, int) else 0
 
 
+def _timings(raw: object) -> tuple[Timed, ...]:
+    """The characters of an alignment with their start and end, or () without a whole one."""
+    if not isinstance(raw, Mapping):
+        return ()
+    lists = [raw.get(k) for k in ("chars", "char_start_times_ms", "char_durations_ms")]
+    if not all(isinstance(item, list) for item in lists):
+        return ()
+    try:
+        return tuple(
+            (str(char), float(start) / 1000, (float(start) + float(length)) / 1000)
+            for char, start, length in zip(*lists, strict=True)
+        )
+    except (TypeError, ValueError):
+        return ()
+
+
 def parse(message: Mapping[str, Any]) -> AgentEvent | None:
     """The event in a message of the agent, or None for one a call has no use for."""
     kind = message.get("type")
@@ -100,7 +122,7 @@ def parse(message: Mapping[str, Any]) -> AgentEvent | None:
             pcm = base64.b64decode(event.get("audio_base_64") or "", validate=True)
         except (binascii.Error, TypeError, ValueError):
             return None
-        return Speech(pcm, _event_id(event)) if pcm else None
+        return Speech(pcm, _event_id(event), _timings(event.get("alignment"))) if pcm else None
     if kind == "interruption":
         return Interrupted(_event_id(_part(message, "interruption_event")))
     if kind == "user_transcript":
@@ -112,7 +134,7 @@ def parse(message: Mapping[str, Any]) -> AgentEvent | None:
     if kind == "agent_response_correction":
         event = _part(message, "agent_response_correction_event")
         text = event.get("corrected_agent_response")
-        return Answered(text) if isinstance(text, str) else None
+        return Answered(text, corrected=True) if isinstance(text, str) else None
     return None
 
 

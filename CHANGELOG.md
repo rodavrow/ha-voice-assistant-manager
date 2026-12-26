@@ -10,8 +10,12 @@ All notable changes to Voice Assistant Manager. Versions follow the `version` in
 - **Experimental: a video call with an ElevenLabs agent,** with the assistant's avatar as its
   body. An avatar with an ElevenLabs agent ID and an API key gets a **Video call** button on
   the Voice Manager page: the microphone stays open, and speaking over the avatar stops it. A
-  call ends after 10 minutes, or after a minute in which nobody speaks. The agent cannot
-  control your home. What is said goes to ElevenLabs and costs minutes there. Pipelines,
+  call ends after 10 minutes, or after a minute in which nobody speaks. The avatar's face
+  follows the tags in what the agent says, when **Face follows the emotion in the reply** is
+  on. With `{{instructions}}` as the agent's system prompt at ElevenLabs, its instructions are
+  kept here: the assistant's persona, or **Instructions for video calls** on the avatar, with
+  what the assistant remembers about the person who calls. The agent has no tools: it cannot
+  control your home or save memories. What is said, and what it is told, goes to ElevenLabs and costs minutes there. Pipelines,
   satellites and **Talk** do not change.
 - **Experimental: the avatar's face can follow the emotion in the reply.** A reply kept one
   face from start to end. With **Face follows the emotion in the reply** on under Advanced

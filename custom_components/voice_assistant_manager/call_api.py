@@ -15,9 +15,10 @@ from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 
-from . import talk
+from . import call_context, emotion, talk
 from .avatar import enabled_avatar
 from .call import Call, agent_of
+from .call_faces import CallFaces
 from .mine import my_router
 from .ws_helpers import error_text, refused
 
@@ -82,6 +83,7 @@ async def async_start(
         entry is None
         or opened is None
         or mine is None
+        or avatar is None
         or agent is None
         or not opened.call
         or opened.user_id != user_id
@@ -112,7 +114,13 @@ async def async_start(
     def told(event: dict[str, Any]) -> None:
         tell({**event, "handler": handler} if event["type"] == "started" else event)
 
-    calling = Call(hass, opened, agent, mine["name"], told)
+    faces = (
+        CallFaces(emotion.accepted_emotions(entry), emotion.face_table(entry))
+        if emotion.face_follows_on(entry)
+        else None
+    )
+    told_first = call_context.variables(hass, entry, mine, avatar)
+    calling = Call(hass, opened, agent, told_first, told, faces)
     opened.ended = calling.end
 
     async def run() -> None:

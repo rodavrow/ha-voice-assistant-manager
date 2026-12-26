@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 import time
+from array import array
 from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
@@ -25,15 +27,19 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .avatar import CONF_CALL_AGENT, CONF_ELEVENLABS_KEY
+from .call_faces import CallFaces, Placed
 from .call_voice import AvatarLost, AvatarVoice
 from .elevenlabs_agent import (
+    OUTPUT_RATE,
     AgentError,
+    Answered,
     Conversation,
     Heard,
     Interrupted,
     Speech,
     async_connect,
 )
+from .emotion import strip_audio_tags
 from .talk import Talk
 
 _LOGGER = logging.getLogger(__name__)
@@ -42,8 +48,8 @@ MAX_SECONDS: Final = 600
 SILENCE_SECONDS: Final = 60
 # The microphone waits here while the network is slow; the oldest goes first when full.
 _MAX_WAITING: Final = 100
-# The name in the agent's prompt that is filled with who calls.
-_SPEAKER: Final = "speaker_name"
+# A sample this loud is somebody speaking (about -30 dB). Only to measure the delay.
+_LOUD: Final = 1000
 
 
 @dataclass(frozen=True)
@@ -77,12 +83,16 @@ class Call:
         hass: HomeAssistant,
         opened: Talk,
         agent: Agent,
-        speaker: str,
+        variables: Mapping[str, str],
         tell: Callable[[dict[str, Any]], None],
+        faces: CallFaces | None = None,
     ) -> None:
+        """`variables` fill the agent's prompt (call_context.py). Without `faces` the
+        avatar's face does not follow the tags."""
         self._http = async_get_clientsession(hass)
         self._agent = agent
-        self._speaker = speaker
+        self._variables = variables
+        self._faces = faces
         self._tell = tell
         self._voice = AvatarVoice(self._http, opened.base_url, opened.session)
         self._microphone: asyncio.Queue[bytes] = asyncio.Queue(_MAX_WAITING)
@@ -90,8 +100,12 @@ class Call:
         self._last_words = time.monotonic()
         # Speech with a lower id belongs to an answer that was interrupted.
         self._said_from = 0
-        # When the person was last heard, until the answer starts. For the log.
-        self._waiting_since: float | None = None
+        # When the person was last loud enough to be speaking, until an answer starts.
+        self._last_loud: float | None = None
+        # The words of the answer being said: set once they came. None between answers.
+        self._words: asyncio.Event | None = None
+        # Where that answer started, in seconds of the call's speech.
+        self._started_at = 0.0
 
     @callback
     def end(self) -> None:
@@ -103,6 +117,11 @@ class Call:
         if self._microphone.full():
             self._microphone.get_nowait()
         self._microphone.put_nowait(pcm)
+        samples = array("h", pcm)
+        if sys.byteorder == "big":
+            samples.byteswap()
+        if max(samples) >= _LOUD:
+            self._last_loud = time.monotonic()
 
     async def async_run(self) -> Ending:
         """The whole call. Returns why it ended, with both sides closed."""
@@ -154,7 +173,7 @@ class Call:
 
     async def _async_with_agent(self) -> Ending:
         agent = await async_connect(
-            self._http, self._agent.key, self._agent.agent_id, {_SPEAKER: self._speaker}
+            self._http, self._agent.key, self._agent.agent_id, self._variables
         )
         try:
             self._last_words = time.monotonic()
@@ -173,30 +192,66 @@ class Call:
 
     async def _async_answer(self, agent: Conversation) -> Ending:
         async for event in agent.async_events():
-            now = time.monotonic()
             if isinstance(event, Speech):
-                if event.event_id < self._said_from:
-                    continue
-                if self._waiting_since is not None:
-                    _LOGGER.debug(
-                        "Call: the answer started %.2f s after the words", now - self._waiting_since
-                    )
-                    self._waiting_since = None
-                self._voice.say(event.pcm)
+                self._say(event)
                 continue
-            self._last_words = now
+            self._last_words = now = time.monotonic()
             left = max(0.0, self._voice.until - now)
             if isinstance(event, Interrupted):
                 _LOGGER.debug("Call: interrupted with about %.1f s left to say", left)
                 self._said_from = event.event_id
                 self._voice.interrupt()
+                self._words = None
             elif isinstance(event, Heard):
                 _LOGGER.debug("Call: words heard with about %.1f s left to say", left)
-                self._waiting_since = now
                 self._tell({"type": "you", "text": event.text})
             else:
-                self._tell({"type": "reply", "text": event.text})
+                self._answered(event)
         return Ending("call_agent_left")
+
+    def _answer_words(self) -> asyncio.Event:
+        """The words of the answer under way. One starts when the avatar has nothing left
+        to say; its first audio then waits a moment for the words."""
+        if self._words is None or (
+            self._voice.until <= time.monotonic() and self._voice.position > self._started_at
+        ):
+            self._words = asyncio.Event()
+            self._started_at = self._voice.position
+            if self._faces is not None:
+                self._faces.begin(self._started_at)
+                self._voice.wait_for(self._words)
+        return self._words
+
+    def _say(self, speech: Speech) -> None:
+        if speech.event_id < self._said_from:
+            return
+        self._answer_words()
+        at = self._voice.position
+        if at == self._started_at and self._last_loud is not None:
+            _LOGGER.debug(
+                "Call: the answer came %.2f s after the person stopped speaking, %s",
+                time.monotonic() - self._last_loud,
+                "with timings" if speech.timings else "without timings",
+            )
+            self._last_loud = None
+        if self._faces is not None:
+            seconds = len(speech.pcm) / (2 * OUTPUT_RATE)
+            self._show(self._faces.spoken(speech.timings, at, seconds))
+        self._voice.say(speech.pcm)
+
+    def _answered(self, answer: Answered) -> None:
+        self._tell({"type": "reply", "text": strip_audio_tags(answer.text)})
+        if answer.corrected:
+            # Only what is left of an answer that was interrupted: its faces are done.
+            return
+        words = self._answer_words()
+        if self._faces is not None:
+            self._show(self._faces.said(answer.text))
+        words.set()
+
+    def _show(self, placed: Placed) -> None:
+        for face, at in placed:
+            self._voice.face(face, at)
 
     async def _async_watch(self) -> Ending:
         """End a call that runs too long or in which nobody speaks any more."""

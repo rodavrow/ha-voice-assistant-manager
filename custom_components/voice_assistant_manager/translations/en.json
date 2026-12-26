@@ -312,7 +312,7 @@
       "call_not_yours": "Only Person 1 and Person 2 of this assistant can call it. Choose your Home Assistant user for one of them in its settings first.",
       "call_no_agent": "This assistant has no ElevenLabs agent to call. Enter its agent ID and an API key in the avatar's settings first.",
       "call_not_open": "This call is not open any more. Close this and call again.",
-      "call_key": "ElevenLabs refused the API key. Check the key in the avatar's settings, and that it may use ElevenAgents.",
+      "call_key": "ElevenLabs refused the API key. Check the key in the avatar's settings. In ElevenLabs it needs the permission ElevenAgents: Write; Read is not enough.",
       "call_agent": "ElevenLabs does not know this agent. Check the agent ID in the avatar's settings.",
       "call_elevenlabs": "ElevenLabs could not be reached, or the connection to it was lost. Try again in a moment.",
       "call_format": "This agent's voice comes in a format the avatar cannot take. Set the agent's output format to PCM 16000 Hz in ElevenLabs.",
@@ -1002,7 +1002,8 @@
             "elevenlabs_voice": "ElevenLabs voice ID",
             "elevenlabs_model": "ElevenLabs model",
             "elevenlabs_key": "ElevenLabs API key",
-            "call_agent": "ElevenLabs agent for video calls"
+            "call_agent": "ElevenLabs agent for video calls",
+            "call_instructions": "Instructions for video calls"
           },
           "data_description": {
             "name": "The name of the new text-to-speech entity, for example Ada avatar.",
@@ -1013,7 +1014,8 @@
             "elevenlabs_voice": "Only for Face follows the emotion in the reply (under Advanced). The ElevenLabs voice that speaks this avatar's replies, so the face can change at the exact moment of each tag. Leave empty to not use one.",
             "elevenlabs_model": "Empty: eleven_v3, the model that performs audio tags such as [laughs].",
             "elevenlabs_key": "Your ElevenLabs API key. It is never shown again; leave this empty to keep the saved one.",
-            "call_agent": "The ID of an ElevenLabs agent, starting with agent_. It can then be called from the Voice Manager page, with this avatar as its body. What is said in a call goes to ElevenLabs and costs minutes there. Leave empty for no calls."
+            "call_agent": "The ID of an ElevenLabs agent, starting with agent_. It can then be called from the Voice Manager page, with this avatar as its body. What is said in a call goes to ElevenLabs and costs minutes there. Leave empty for no calls.",
+            "call_instructions": "Who the assistant is in a call. Empty: the persona of the person who calls. What it remembers about them is added when Memory is on, and so is the rule that it has no tools in a call. This only works when the agent's system prompt in ElevenLabs is the word instructions between double curly brackets."
           }
         },
         "reconfigure": {
@@ -1028,7 +1030,8 @@
             "elevenlabs_voice": "ElevenLabs voice ID",
             "elevenlabs_model": "ElevenLabs model",
             "elevenlabs_key": "ElevenLabs API key",
-            "call_agent": "ElevenLabs agent for video calls"
+            "call_agent": "ElevenLabs agent for video calls",
+            "call_instructions": "Instructions for video calls"
           },
           "data_description": {
             "name": "The name of the new text-to-speech entity, for example Ada avatar.",
@@ -1039,7 +1042,8 @@
             "elevenlabs_voice": "Only for Face follows the emotion in the reply (under Advanced). The ElevenLabs voice that speaks this avatar's replies, so the face can change at the exact moment of each tag. Leave empty to not use one.",
             "elevenlabs_model": "Empty: eleven_v3, the model that performs audio tags such as [laughs].",
             "elevenlabs_key": "Your ElevenLabs API key. It is never shown again; leave this empty to keep the saved one.",
-            "call_agent": "The ID of an ElevenLabs agent, starting with agent_. It can then be called from the Voice Manager page, with this avatar as its body. What is said in a call goes to ElevenLabs and costs minutes there. Leave empty for no calls."
+            "call_agent": "The ID of an ElevenLabs agent, starting with agent_. It can then be called from the Voice Manager page, with this avatar as its body. What is said in a call goes to ElevenLabs and costs minutes there. Leave empty for no calls.",
+            "call_instructions": "Who the assistant is in a call. Empty: the persona of the person who calls. What it remembers about them is added when Memory is on, and so is the rule that it has no tools in a call. This only works when the agent's system prompt in ElevenLabs is the word instructions between double curly brackets."
           }
         }
       },
@@ -1052,6 +1056,7 @@
         "invalid_elevenlabs_voice": "An ElevenLabs voice ID has letters, digits, _ and - only.",
         "invalid_elevenlabs_model": "An ElevenLabs model ID has lower-case letters, digits and _ only, such as eleven_v3.",
         "elevenlabs_key_missing": "Enter your ElevenLabs API key.",
+        "call_instructions_too_long": "The instructions for video calls may be 10,000 characters at most. Shorten them.",
         "invalid_call_agent": "An ElevenLabs agent ID has letters, digits, _ and - only.",
         "invalid_elevenlabs_key": "That does not look like an ElevenLabs API key: no spaces, 8 to 200 characters."
       }

@@ -22,6 +22,7 @@ from homeassistant.helpers import selector
 from .avatar import (
     CONF_AVATAR_ID,
     CONF_CALL_AGENT,
+    CONF_CALL_INSTRUCTIONS,
     CONF_ELEVENLABS_KEY,
     CONF_ELEVENLABS_MODEL,
     CONF_ELEVENLABS_VOICE,
@@ -40,6 +41,8 @@ _AVATAR_ID = re.compile(r"^[A-Za-z0-9_-]{0,64}$")
 # slashes.
 _VOICE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _MODEL = re.compile(r"^[a-z0-9_]{1,64}$")
+# ElevenLabs reads all of it before every answer.
+MAX_INSTRUCTIONS = 10_000
 _KEY = re.compile(r"^[\x21-\x7e]{8,200}$")
 
 
@@ -65,6 +68,9 @@ def _elevenlabs(
         return {}
     if agent and not _VOICE.match(agent):
         errors[CONF_CALL_AGENT] = "invalid_call_agent"
+    instructions = str(values.get(CONF_CALL_INSTRUCTIONS) or "").strip()
+    if len(instructions) > MAX_INSTRUCTIONS:
+        errors[CONF_CALL_INSTRUCTIONS] = "call_instructions_too_long"
     if voice and not _VOICE.match(voice):
         errors[CONF_ELEVENLABS_VOICE] = "invalid_elevenlabs_voice"
     if voice and not _MODEL.match(model):
@@ -78,7 +84,7 @@ def _elevenlabs(
     if voice:
         data |= {CONF_ELEVENLABS_VOICE: voice, CONF_ELEVENLABS_MODEL: model}
     if agent:
-        data[CONF_CALL_AGENT] = agent
+        data |= {CONF_CALL_AGENT: agent, CONF_CALL_INSTRUCTIONS: instructions}
     return data
 
 
@@ -135,6 +141,9 @@ def _schema() -> vol.Schema:
                 selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
             ),
             vol.Optional(CONF_CALL_AGENT, default=""): selector.TextSelector(),
+            vol.Optional(CONF_CALL_INSTRUCTIONS, default=""): selector.TextSelector(
+                selector.TextSelectorConfig(multiline=True)
+            ),
         }
     )
 

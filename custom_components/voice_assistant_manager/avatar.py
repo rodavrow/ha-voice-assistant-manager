@@ -47,6 +47,8 @@ CONF_ELEVENLABS_MODEL = "elevenlabs_model"
 CONF_ELEVENLABS_KEY = "elevenlabs_key"
 # The ElevenLabs agent a video call goes to (call.py). Empty: no calls.
 CONF_CALL_AGENT = "call_agent"
+# What that agent is told to be (call_context.py). Empty: the person's persona.
+CONF_CALL_INSTRUCTIONS = "call_instructions"
 
 # A clip bigger than this is not copied or sent: a few minutes of speech at most.
 MAX_CLIP_BYTES = 10 * 1024 * 1024

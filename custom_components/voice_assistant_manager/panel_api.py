@@ -31,6 +31,7 @@ from .announce import writer_agent
 from .avatar import (
     CONF_AVATAR_ID,
     CONF_CALL_AGENT,
+    CONF_CALL_INSTRUCTIONS,
     CONF_ELEVENLABS_KEY,
     CONF_ELEVENLABS_MODEL,
     CONF_ELEVENLABS_VOICE,
@@ -215,6 +216,7 @@ def _avatars(hass: HomeAssistant, entry: ConfigEntry) -> list[dict[str, Any]]:
             # Never the key itself.
             "elevenlabs_key_set": bool(sub.data.get(CONF_ELEVENLABS_KEY)),
             "call_agent": str(sub.data.get(CONF_CALL_AGENT) or ""),
+            "call_instructions": str(sub.data.get(CONF_CALL_INSTRUCTIONS) or ""),
         }
         for sub_id, sub in entry.subentries.items()
         if sub.subentry_type == AVATAR
@@ -1210,6 +1212,7 @@ _AVATAR_FORM = vol.Schema(
         vol.Optional("elevenlabs_model", default=""): str,
         vol.Optional("elevenlabs_key", default=""): str,
         vol.Optional("call_agent", default=""): str,
+        vol.Optional("call_instructions", default=""): str,
     }
 )
 

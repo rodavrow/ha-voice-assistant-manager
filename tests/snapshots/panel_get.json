@@ -221,7 +221,7 @@
     "error.call_elevenlabs": "ElevenLabs could not be reached, or the connection to it was lost. Try again in a moment.",
     "error.call_failed": "The call was ended by an unexpected error. The Home Assistant log says more.",
     "error.call_format": "This agent's voice comes in a format the avatar cannot take. Set the agent's output format to PCM 16000 Hz in ElevenLabs.",
-    "error.call_key": "ElevenLabs refused the API key. Check the key in the avatar's settings, and that it may use ElevenAgents.",
+    "error.call_key": "ElevenLabs refused the API key. Check the key in the avatar's settings. In ElevenLabs it needs the permission ElevenAgents: Write; Read is not enough.",
     "error.call_no_agent": "This assistant has no ElevenLabs agent to call. Enter its agent ID and an API key in the avatar's settings first.",
     "error.call_not_open": "This call is not open any more. Close this and call again.",
     "error.call_not_yours": "Only Person 1 and Person 2 of this assistant can call it. Choose your Home Assistant user for one of them in its settings first.",

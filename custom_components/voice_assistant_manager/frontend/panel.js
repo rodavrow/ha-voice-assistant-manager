@@ -1661,7 +1661,7 @@ class VoicePersonaRouterPanel extends HTMLElement {
                 class: "btn",
                 disabled: !!this._avatar,
                 onclick: () => {
-                  this._avatar = { original: null, row: { name: `${name} avatar`, engine: "", url: "", avatar_id: "", enabled: true, elevenlabs_voice: "", elevenlabs_model: "", elevenlabs_key: "", elevenlabs_key_set: false, call_agent: "" }, errors: {} };
+                  this._avatar = { original: null, row: { name: `${name} avatar`, engine: "", url: "", avatar_id: "", enabled: true, elevenlabs_voice: "", elevenlabs_model: "", elevenlabs_key: "", elevenlabs_key_set: false, call_agent: "", call_instructions: "" }, errors: {} };
                   this._render();
                 },
               },
@@ -1964,7 +1964,7 @@ class VoicePersonaRouterPanel extends HTMLElement {
           class: "btn",
           disabled: !!this._avatar,
           onclick: () => {
-            this._avatar = { original: row.id, row: { name: row.name, engine: row.engine, url: row.url, avatar_id: row.avatar_id || "", enabled: row.enabled, elevenlabs_voice: row.elevenlabs_voice || "", elevenlabs_model: row.elevenlabs_voice ? row.elevenlabs_model || "" : "", elevenlabs_key: "", elevenlabs_key_set: !!row.elevenlabs_key_set, call_agent: row.call_agent || "" }, errors: {} };
+            this._avatar = { original: row.id, row: { name: row.name, engine: row.engine, url: row.url, avatar_id: row.avatar_id || "", enabled: row.enabled, elevenlabs_voice: row.elevenlabs_voice || "", elevenlabs_model: row.elevenlabs_voice ? row.elevenlabs_model || "" : "", elevenlabs_key: "", elevenlabs_key_set: !!row.elevenlabs_key_set, call_agent: row.call_agent || "", call_instructions: row.call_instructions || "" }, errors: {} };
             this._render();
           },
         },
@@ -2063,6 +2063,12 @@ class VoicePersonaRouterPanel extends HTMLElement {
         "ElevenLabs agent for video calls",
         h("input", { class: "input", type: "text", placeholder: "agent_…", value: row.call_agent || "", oninput: (ev) => (row.call_agent = ev.target.value) }),
         "The ID of an agent you made in ElevenLabs. It can then be called from here, with this avatar as its body. Needs the API key above, which must be allowed to use ElevenAgents. What is said in a call goes to ElevenLabs and costs minutes there. Leave empty for no calls."
+      ),
+      field(
+        "call_instructions",
+        "Instructions for video calls",
+        h("textarea", { value: row.call_instructions || "", oninput: (ev) => (row.call_instructions = ev.target.value) }),
+        "Who the assistant is in a call. Empty: the persona of the person who calls. What it remembers about them is added when Memory is on, and so is the rule that it has no tools in a call. {{speaker_name}} becomes the caller's name. This only works when the agent's system prompt in ElevenLabs is {{instructions}}."
       ),
       h(
         "div",

@@ -43,6 +43,7 @@ async def test_the_page_lists_an_assistants_avatars(hass, page, engines, sent):
             "elevenlabs_model": "eleven_v3",
             "elevenlabs_key_set": False,
             "call_agent": "",
+            "call_instructions": "",
         }
     ]
 
@@ -339,6 +340,8 @@ async def test_clearing_the_voice_forgets_the_key(hass, page, engines, sent):
         ({**ELEVEN, "elevenlabs_key": "two words"}, "elevenlabs_key"),
         ({**ELEVEN, "call_agent": "../agent"}, "call_agent"),
         ({"call_agent": "agent_123"}, "elevenlabs_key"),
+        ({**ELEVEN, "call_agent": "agent_123", "call_instructions": "x" * 10_001},
+         "call_instructions"),
     ],
 )
 async def test_an_incomplete_or_odd_elevenlabs_setting_is_refused(
@@ -366,6 +369,15 @@ async def test_an_agent_for_calls_is_saved_with_the_key_and_without_a_voice(
     assert subentry.data[avatar.CONF_ELEVENLABS_KEY] == "sk-secret"
     assert avatar.CONF_ELEVENLABS_VOICE not in subentry.data
     assert result["router"]["avatars"][0]["call_agent"] == "agent_123"
+
+
+async def test_instructions_for_calls_are_saved_with_the_agent(hass, page, engines, sent):
+    entry = await add_router(hass)
+    calls = {**ELEVEN, "call_agent": "agent_123", "call_instructions": " You are Ada.\nBe kind. "}
+
+    result = await page.ok("save_avatar", entry_id=entry.entry_id, avatar=calls)
+
+    assert result["router"]["avatars"][0]["call_instructions"] == "You are Ada.\nBe kind."
 
 
 async def test_clearing_the_voice_keeps_the_key_of_an_agent(hass, page, engines, sent):
