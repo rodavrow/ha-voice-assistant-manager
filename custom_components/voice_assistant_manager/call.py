@@ -39,6 +39,7 @@ from .elevenlabs_agent import (
     Speech,
     async_connect,
 )
+from .emotion import strip_audio_tags
 from .talk import Talk
 
 _LOGGER = logging.getLogger(__name__)
@@ -242,8 +243,7 @@ class Call:
         self._voice.say(speech.pcm)
 
     def _answered(self, answer: Answered) -> None:
-        # With its tags: they are what the face goes by.
-        self._tell({"type": "reply", "text": answer.text})
+        self._tell({"type": "reply", "text": strip_audio_tags(answer.text)})
         if answer.corrected:
             # Only what is left of an answer that was interrupted: its faces are done.
             return

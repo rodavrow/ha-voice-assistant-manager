@@ -316,7 +316,7 @@ async def test_an_unknown_or_broken_message_is_no_problem(line, eleven, live):
 # The face
 
 
-async def test_the_face_changes_with_the_tags_and_are_shown_in_the_text(
+async def test_the_face_changes_with_the_tags_and_the_text_is_shown_without_them(
     line, eleven, live
 ):
     await started(line)
@@ -327,7 +327,7 @@ async def test_the_face_changes_with_the_tags_and_are_shown_in_the_text(
     await until(lambda: len(live.reply.faces) == 2)
     assert live.reply.faces[0] == {"emotion": "happy", "at_s": 0.0}
     assert live.reply.faces[1] == {"emotion": "laughing", "at_s": 0.1}
-    assert line.told[-1] == {"type": "reply", "text": "[happy] Ab. [laughs] Cd."}
+    assert line.told[-1] == {"type": "reply", "text": "Ab. Cd."}
 
 
 async def test_the_log_tells_what_each_tag_did_and_not_what_was_said(line, eleven, caplog):
