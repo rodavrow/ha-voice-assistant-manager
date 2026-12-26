@@ -152,6 +152,7 @@ class VamTalk extends HTMLElement {
     this._mic = null; // { stream, context, node } once the microphone was opened
     this._levels = null; // { context, analyser, data } listening to the avatar's own sound
     this._ws = TALK_WS;
+    this._closing = {}; // what more the server is told when this closes
     // Photos: whether one can be shown to this assistant at all (the server says so when the
     // talk opens), the camera while the viewfinder is open, and the photo that waits to be
     // asked about: { url } of its thumbnail.
@@ -288,8 +289,7 @@ class VamTalk extends HTMLElement {
     pc.onconnectionstatechange = () => {
       if (this._closed) return;
       if (pc.connectionState === "connected" && this._state === "connecting") {
-        this._set("idle", this._readyText());
-        if (this._autoListen) this._listen(true);
+        this._connected();
       }
       else if (pc.connectionState === "failed" || pc.connectionState === "closed") this._fail(TEXTS.lost);
     };
@@ -302,14 +302,25 @@ class VamTalk extends HTMLElement {
         this._fail(Object.values(result.errors || {}).join(" "));
         return;
       }
-      this._pipeline = result.pipeline;
-      // No camera buttons unless the server says a photo can be looked at for this assistant.
-      this._photoReady = !!(result.photo && result.photo.ready);
-      for (const button of this._shootButtons) button.hidden = !this._photoReady;
+      this._opened(result);
       await pc.setRemoteDescription({ type: "answer", sdp: result.sdp });
     } catch (err) {
       this._fail(TEXTS.failed.replace("{reason}", reason(err)));
     }
+  }
+
+  /** The server opened the avatar; `result` is what it said. */
+  _opened(result) {
+    this._pipeline = result.pipeline;
+    // No camera buttons unless the server says a photo can be looked at for this assistant.
+    this._photoReady = !!(result.photo && result.photo.ready);
+    for (const button of this._shootButtons) button.hidden = !this._photoReady;
+  }
+
+  /** The avatar shows. */
+  _connected() {
+    this._set("idle", this._readyText());
+    if (this._autoListen) this._listen(true);
   }
 
   _gathered(pc) {
@@ -556,8 +567,9 @@ class VamTalk extends HTMLElement {
       URL.revokeObjectURL(url);
     }
     const node = new AudioWorkletNode(context, "vam-talk-recorder");
-    context.createMediaStreamSource(stream).connect(node);
-    this._mic = { stream, context, node };
+    const source = context.createMediaStreamSource(stream);
+    source.connect(node);
+    this._mic = { stream, context, source, node };
     await this._running(context);
     return this._mic;
   }
@@ -805,9 +817,253 @@ class VamTalk extends HTMLElement {
     }
     this._video.srcObject = null;
     if (this._hass && this._entryId) {
-      this._hass.callWS({ type: `${this._ws}/close`, entry_id: this._entryId }).catch(() => {});
+      this._hass.callWS({ type: `${this._ws}/close`, entry_id: this._entryId, ...this._closing }).catch(() => {});
     }
   }
 }
 
+// A video call: the assistant's ElevenLabs agent speaks through the avatar (call.py). The
+// microphone stays open and goes to the agent all the time; the agent hears when somebody
+// has finished, and speaking over it stops it.
+
+const CALL_WS = "voice_assistant_manager/panel/call";
+// How much of the microphone goes in one message.
+const CALL_PIECE_MS = 60;
+
+// Hands over the microphone as 16-bit samples in the rate the agent wants. Each sample is
+// the mean of the ones it stands for, which also keeps out most of what the lower rate
+// cannot hold.
+const CALL_RECORDER = `
+class VamCallRecorder extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    const { rate, size } = options.processorOptions;
+    this._step = sampleRate / rate;
+    this._piece = new Int16Array(size);
+    this._filled = 0;
+    this._sum = 0;
+    this._weight = 0;
+  }
+  _put(value) {
+    const sample = Math.max(-1, Math.min(1, value));
+    this._piece[this._filled++] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+    if (this._filled < this._piece.length) return;
+    this.port.postMessage(this._piece.slice(0));
+    this._filled = 0;
+  }
+  process(inputs) {
+    const channel = inputs[0] && inputs[0][0];
+    if (!channel) return true;
+    for (const sample of channel) {
+      let left = 1;
+      while (this._weight + left >= this._step) {
+        const part = this._step - this._weight;
+        this._put((this._sum + sample * part) / this._step);
+        left -= part;
+        this._sum = 0;
+        this._weight = 0;
+      }
+      this._sum += sample * left;
+      this._weight += left;
+    }
+    return true;
+  }
+}
+registerProcessor("vam-call-recorder", VamCallRecorder);
+`;
+
+const CALL_STYLE = `
+.close { display: none; }
+.time { font-size: 16px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px #000; }
+.mic[data-state="live"] { background: rgba(255, 255, 255, 0.9); color: #000; }
+.mic[aria-pressed="true"] { background: rgba(0, 0, 0, 0.55); color: #fff; outline: 2px solid #fff; }
+.mic[aria-pressed="true"]::after { content: ""; position: absolute; width: 44px; height: 4px; border-radius: 2px; background: #fff; transform: rotate(45deg); }
+.mic { position: relative; }
+.hang { min-width: 76px; height: 76px; padding: 0 20px; border-radius: 999px; background: #d93025; color: #fff; font-size: 16px; font-weight: 600; }
+`;
+
+const CALL_TEXTS = {
+  hang_up: "Hang up",
+  close: "Close",
+  mute: "Mute the microphone",
+  start: "Start the call",
+  tap: "Tap the microphone to start the call.",
+  calling: "Calling…",
+  live: "",
+  muted: "Your microphone is off.",
+  lost: "The connection to Home Assistant was lost, so the call has ended.",
+};
+
+class VamCall extends VamTalk {
+  constructor() {
+    super();
+    this._ws = CALL_WS;
+    this._muted = false;
+    this._subscription = null; // ends the call at Home Assistant
+    this._handler = null; // where the microphone goes, once the agent is there
+    this._recorder = null;
+    this._clock = null;
+    const root = this.shadowRoot;
+    root.querySelector("style").append(CALL_STYLE);
+    this._time = document.createElement("div");
+    this._time.className = "time";
+    this._captionsButton.before(this._time);
+    this._hang = document.createElement("button");
+    this._hang.type = "button";
+    this._hang.className = "hang";
+    this._hang.textContent = CALL_TEXTS.hang_up;
+    this._hang.addEventListener("click", () => this.close());
+    root.querySelector(".buttons").append(this._hang);
+    this._onDisconnected = () => this._fail(CALL_TEXTS.lost);
+  }
+
+  open(options) {
+    // Without its connection to Home Assistant a call is over there too.
+    options.hass.connection.addEventListener("disconnected", this._onDisconnected);
+    return super.open({ ...options, ws: CALL_WS });
+  }
+
+  _opened(result) {
+    this._closing = { call: result.call };
+  }
+
+  /** The avatar shows: the microphone next, and only then the agent, which costs minutes. */
+  _connected() {
+    this._begin(true);
+  }
+
+  /** `unasked` is the page starting by itself, which a browser may hold for a tap. */
+  async _begin(unasked) {
+    this._unmute();
+    this._set("starting", CALL_TEXTS.calling);
+    let mic;
+    try {
+      mic = await this._openMic();
+    } catch (err) {
+      console.warn("Call: no microphone", err);
+      if (this._closed) return;
+      const waits = unasked || (err && err.message === "tap");
+      this._set("idle", waits ? CALL_TEXTS.tap : TEXTS.no_microphone, !waits);
+      return;
+    }
+    if (this._closed || this._state !== "starting") return;
+    this._unmute();
+    try {
+      const subscription = await this._hass.connection.subscribeMessage(
+        (event) => this._told(event, mic),
+        { type: `${this._ws}/start`, entry_id: this._entryId, call: this._closing.call },
+        // A call that was cut off is over, not to be started again unasked.
+        { resubscribe: false }
+      );
+      if (this._closed || this._state === "failed") subscription().catch(() => {});
+      else this._subscription = subscription;
+    } catch (err) {
+      this._fail(TEXTS.failed.replace("{reason}", reason(err)));
+    }
+  }
+
+  _told(event, mic) {
+    if (this._closed || this._state === "failed") return;
+    if (event.type === "started") {
+      this._handler = event.handler;
+      this._startClock(event.seconds);
+      this._set("live", CALL_TEXTS.live);
+      this._record(mic, event.sample_rate).catch((err) => {
+        console.warn("Call: the microphone cannot be recorded", err);
+        this._fail(TEXTS.no_microphone);
+      });
+    } else if (event.type === "you") {
+      this._show(event.text, "");
+    } else if (event.type === "reply") {
+      const you = this._said.querySelector(".you");
+      this._show(you ? you.textContent : "", event.text);
+    } else if (event.type === "ended") {
+      if (event.text) this._fail(event.text);
+      else this.close();
+    }
+  }
+
+  async _record(mic, rate) {
+    const url = URL.createObjectURL(new Blob([CALL_RECORDER], { type: "application/javascript" }));
+    try {
+      await mic.context.audioWorklet.addModule(url);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    if (this._closed || this._handler === null) return;
+    // A call has its own recorder: the one of a talk would fill up unread.
+    mic.source.disconnect();
+    const size = Math.round((rate * CALL_PIECE_MS) / 1000);
+    this._recorder = new AudioWorkletNode(mic.context, "vam-call-recorder", { processorOptions: { rate, size } });
+    this._recorder.port.onmessage = (ev) => this._sendPiece(ev.data);
+    mic.source.connect(this._recorder);
+  }
+
+  _sendPiece(pcm) {
+    if (this._handler === null) return;
+    // Muted is silence, not nothing: the agent waits for the end of what it hears.
+    if (this._muted) pcm.fill(0);
+    this._send({ handler: this._handler }, pcm);
+  }
+
+  /** The microphone button: starts a call that waited for a tap, and mutes after that. */
+  _tap() {
+    if (this._state === "idle") {
+      this._begin(false);
+    } else if (this._state === "live") {
+      this._muted = !this._muted;
+      this._set("live", this._muted ? CALL_TEXTS.muted : CALL_TEXTS.live);
+    }
+  }
+
+  _set(state, text, bad) {
+    super._set(state, text, bad);
+    this._micButton.disabled = state !== "idle" && state !== "live";
+    this._micButton.setAttribute("aria-label", state === "live" ? CALL_TEXTS.mute : CALL_TEXTS.start);
+    this._micButton.setAttribute("aria-pressed", String(state === "live" && this._muted));
+  }
+
+  /** The time left, which is what a call has a limit on. */
+  _startClock(seconds) {
+    const until = Date.now() + seconds * 1000;
+    const show = () => {
+      const left = Math.max(0, Math.round((until - Date.now()) / 1000));
+      this._time.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    };
+    show();
+    this._clock = setInterval(show, 1000);
+  }
+
+  /** The agent is let go and nothing is heard any more. */
+  _endCall() {
+    this._handler = null;
+    clearInterval(this._clock);
+    if (this._recorder) {
+      this._recorder.port.onmessage = null;
+      this._recorder.disconnect();
+      this._recorder = null;
+    }
+    if (this._mic) for (const track of this._mic.stream.getTracks()) track.stop();
+    const subscription = this._subscription;
+    this._subscription = null;
+    // Already over at Home Assistant when it was the one to end the call.
+    if (subscription) subscription().catch(() => {});
+  }
+
+  _fail(text) {
+    if (this._closed || this._state === "failed") return;
+    this._endCall();
+    super._fail(text);
+    this._hang.textContent = CALL_TEXTS.close;
+  }
+
+  _shutDown() {
+    if (this._closed) return;
+    if (this._hass) this._hass.connection.removeEventListener("disconnected", this._onDisconnected);
+    this._endCall();
+    super._shutDown();
+  }
+}
+
 if (!customElements.get("vam-talk")) customElements.define("vam-talk", VamTalk);
+if (!customElements.get("vam-call")) customElements.define("vam-call", VamCall);

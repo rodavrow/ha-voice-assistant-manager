@@ -45,6 +45,8 @@ CONF_AVATAR_ID = "avatar_id"
 CONF_ELEVENLABS_VOICE = "elevenlabs_voice"
 CONF_ELEVENLABS_MODEL = "elevenlabs_model"
 CONF_ELEVENLABS_KEY = "elevenlabs_key"
+# The ElevenLabs agent a video call goes to (call.py). Empty: no calls.
+CONF_CALL_AGENT = "call_agent"
 
 # A clip bigger than this is not copied or sent: a few minutes of speech at most.
 MAX_CLIP_BYTES = 10 * 1024 * 1024
@@ -403,6 +405,10 @@ class LiveTalkingClient:
             form.add_field("faces", json.dumps(list(faces)))
         form.add_field("file", audio, filename=f"speech.{extension}")
         await self._async_post("/humanaudio", data=form)
+
+    async def async_interrupt(self, session_id: str) -> None:
+        """Stop what one session says."""
+        await self._async_post("/interrupt_talk", json={"sessionid": session_id})
 
     async def async_speaking(self, session_id: str) -> bool:
         """Whether the session is still speaking. It turns false a little before the last

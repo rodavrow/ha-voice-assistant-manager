@@ -42,6 +42,7 @@ async def test_the_page_lists_an_assistants_avatars(hass, page, engines, sent):
             "elevenlabs_voice": "",
             "elevenlabs_model": "eleven_v3",
             "elevenlabs_key_set": False,
+            "call_agent": "",
         }
     ]
 
@@ -336,6 +337,8 @@ async def test_clearing_the_voice_forgets_the_key(hass, page, engines, sent):
         ({"elevenlabs_voice": "../x", "elevenlabs_key": "sk-1"}, "elevenlabs_voice"),
         ({**ELEVEN, "elevenlabs_model": "v3 please"}, "elevenlabs_model"),
         ({**ELEVEN, "elevenlabs_key": "two words"}, "elevenlabs_key"),
+        ({**ELEVEN, "call_agent": "../agent"}, "call_agent"),
+        ({"call_agent": "agent_123"}, "elevenlabs_key"),
     ],
 )
 async def test_an_incomplete_or_odd_elevenlabs_setting_is_refused(
@@ -348,6 +351,39 @@ async def test_an_incomplete_or_odd_elevenlabs_setting_is_refused(
     assert result["ok"] is False
     assert field in result["errors"]
     assert entry.subentries == {}
+
+
+async def test_an_agent_for_calls_is_saved_with_the_key_and_without_a_voice(
+    hass, page, engines, sent
+):
+    entry = await add_router(hass)
+    calls = {**FORM, "call_agent": "agent_123", "elevenlabs_key": "sk-secret"}
+
+    result = await page.ok("save_avatar", entry_id=entry.entry_id, avatar=calls)
+
+    (subentry,) = entry.subentries.values()
+    assert subentry.data[avatar.CONF_CALL_AGENT] == "agent_123"
+    assert subentry.data[avatar.CONF_ELEVENLABS_KEY] == "sk-secret"
+    assert avatar.CONF_ELEVENLABS_VOICE not in subentry.data
+    assert result["router"]["avatars"][0]["call_agent"] == "agent_123"
+
+
+async def test_clearing_the_voice_keeps_the_key_of_an_agent(hass, page, engines, sent):
+    entry = await add_router(hass)
+    calls = {**ELEVEN, "call_agent": "agent_123"}
+    await page.ok("save_avatar", entry_id=entry.entry_id, avatar=calls)
+    (subentry_id,) = entry.subentries
+
+    await page.ok(
+        "save_avatar",
+        entry_id=entry.entry_id,
+        subentry_id=subentry_id,
+        avatar={**calls, "elevenlabs_voice": "", "elevenlabs_key": ""},
+    )
+
+    data = entry.subentries[subentry_id].data
+    assert data[avatar.CONF_ELEVENLABS_KEY] == "sk-secret"
+    assert avatar.CONF_ELEVENLABS_VOICE not in data
 
 
 async def test_an_avatar_without_elevenlabs_keeps_its_settings_as_before(

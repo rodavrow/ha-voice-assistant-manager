@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -55,7 +56,7 @@ class TalkRefused(Exception):
         self.key = key
 
 
-@dataclass
+@dataclass(eq=False)
 class Talk:
     """One user talking to one assistant's avatar on a page."""
 
@@ -64,6 +65,10 @@ class Talk:
     session: str
     # The photo the person took to ask about, until the turn that uses it (photo.py).
     photo: photos.Photo | None = None
+    # A video call (call.py) and not a talk: ordinary turns of this user are not fed to it.
+    call: bool = False
+    # Told when the talk is over. Set while a call runs on it.
+    ended: Callable[[], None] | None = None
 
 
 def _talks(hass: HomeAssistant) -> dict[str, Talk]:
@@ -77,7 +82,19 @@ def sessions(hass: HomeAssistant) -> frozenset[str]:
     return frozenset(talk.session for talk in _talks(hass).values())
 
 
-async def async_open(hass: HomeAssistant, entry: ConfigEntry, user_id: str, sdp: str) -> str:
+def current(hass: HomeAssistant, entry_id: str) -> Talk | None:
+    """The open talk or call with this assistant."""
+    return _talks(hass).get(entry_id)
+
+
+def _over(talk: Talk) -> None:
+    if talk.ended is not None:
+        talk.ended()
+
+
+async def async_open(
+    hass: HomeAssistant, entry: ConfigEntry, user_id: str, sdp: str, *, call: bool = False
+) -> str:
     """Open the assistant's avatar for the page's offer: the answer SDP.
 
     Opening again as the same user replaces their session. Raises TalkRefused.
@@ -87,16 +104,16 @@ async def async_open(hass: HomeAssistant, entry: ConfigEntry, user_id: str, sdp:
     url = normalize_url(str(avatar.get(CONF_URL) or "")) if avatar else None
     if avatar is None or url is None:
         raise TalkRefused("talk_no_avatar")
-    current = talks.get(entry.entry_id)
-    if current is not None and current.user_id != user_id:
+    replaced = talks.get(entry.entry_id)
+    if replaced is not None and replaced.user_id != user_id:
         raise TalkRefused("talk_busy")
-    others = sessions(hass) - ({current.session} if current else set())
+    others = sessions(hass) - ({replaced.session} if replaced else set())
     taken = len(present_device_sessions(hass)) + len(stage_sessions(hass)) + len(others)
     if taken >= max_sessions(hass):
         raise TalkRefused("talk_no_room")
     live = await async_live_room(hass, [url])
     # The session this talk replaces is still counted there.
-    if live is not None and live + (1 if current else 0) < 1:
+    if live is not None and live + (1 if replaced else 0) < 1:
         raise TalkRefused("talk_no_room")
     client = LiveTalkingClient(async_get_clientsession(hass), url)
     try:
@@ -106,19 +123,26 @@ async def async_open(hass: HomeAssistant, entry: ConfigEntry, user_id: str, sdp:
         _LOGGER.warning("Talk: LiveTalking refused a session (%s)", type(err).__name__)
         raise TalkRefused("talk_livetalking") from err
     # Opening again keeps a photo that waits to be asked about.
-    talks[entry.entry_id] = Talk(user_id, url, session, current.photo if current else None)
+    photo = replaced.photo if replaced else None
+    talks[entry.entry_id] = Talk(user_id, url, session, photo, call)
+    if replaced is not None:
+        _over(replaced)
     _LOGGER.debug("Talk: %s opened session %s", entry.title, session)
     return answer
 
 
 @callback
-def close(hass: HomeAssistant, entry_id: str, user_id: str | None = None) -> None:
+def close(
+    hass: HomeAssistant, entry_id: str, user_id: str | None = None, only: Talk | None = None
+) -> None:
     """End the talk with this assistant: the user's own, or whoever's when none is named.
+    With `only`, that very talk and not one that took its place.
     The page closes its stream itself, which ends the session on LiveTalking."""
     talks = _talks(hass)
     talk = talks.get(entry_id)
-    if talk is not None and user_id in (None, talk.user_id):
+    if talk is not None and user_id in (None, talk.user_id) and only in (None, talk):
         del talks[entry_id]
+        _over(talk)
 
 
 def asking(
@@ -127,7 +151,7 @@ def asking(
     """What to note a turn under so its reply reaches the page (avatar_stream.turn_started):
     set when the one talking to this assistant asked without a satellite, else None."""
     talk = _talks(hass).get(entry_id)
-    if satellite or talk is None or not user_id or talk.user_id != user_id:
+    if satellite or talk is None or talk.call or not user_id or talk.user_id != user_id:
         return None
     return f"{_ASKER}{entry_id}"
 

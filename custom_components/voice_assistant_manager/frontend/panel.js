@@ -18,6 +18,7 @@ const { h, takeEarlyProperties, chatPhotoField, PRIVATE_PREFIX, CHAT_LIMITS, CHA
 // The element for talking to an avatar (talk.js), next to this script and of the same version.
 const TALK_URL = new URL(`talk.js${new URL(import.meta.url).search}`, import.meta.url).href;
 const TALK_ELEMENT = "vam-talk";
+const CALL_ELEMENT = "vam-call"; // a video call, in the same script
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -1660,7 +1661,7 @@ class VoicePersonaRouterPanel extends HTMLElement {
                 class: "btn",
                 disabled: !!this._avatar,
                 onclick: () => {
-                  this._avatar = { original: null, row: { name: `${name} avatar`, engine: "", url: "", avatar_id: "", enabled: true, elevenlabs_voice: "", elevenlabs_model: "", elevenlabs_key: "", elevenlabs_key_set: false }, errors: {} };
+                  this._avatar = { original: null, row: { name: `${name} avatar`, engine: "", url: "", avatar_id: "", enabled: true, elevenlabs_voice: "", elevenlabs_model: "", elevenlabs_key: "", elevenlabs_key_set: false, call_agent: "" }, errors: {} };
                   this._render();
                 },
               },
@@ -1732,6 +1733,17 @@ class VoicePersonaRouterPanel extends HTMLElement {
         )
       ),
       h("button", { class: "btn primary", disabled: this._talkBusy || !!this._talk, onclick: () => this._openTalk() }, "Talk"),
+      avatars.some((row) => row.enabled && row.call_agent) &&
+        h(
+          "button",
+          {
+            class: "btn",
+            disabled: this._talkBusy || !!this._talk,
+            title: "A live call with this assistant's ElevenLabs agent. What is said goes to ElevenLabs and costs minutes there. The agent cannot control your home.",
+            onclick: () => this._openTalk(this._router, false, CALL_ELEMENT),
+          },
+          "Video call"
+        ),
       this._talkZoom()
     );
   }
@@ -1869,13 +1881,14 @@ class VoicePersonaRouterPanel extends HTMLElement {
     this._openTalk(router, true);
   }
 
-  async _openTalk(router = this._router, listen = false) {
+  /** Open a talk with the avatar over the page, or with CALL_ELEMENT a video call. */
+  async _openTalk(router = this._router, listen = false, element = TALK_ELEMENT) {
     if (this._talk || this._talkBusy) return;
     this._talkBusy = true;
     this._render();
     try {
-      if (!customElements.get(TALK_ELEMENT)) await import(TALK_URL);
-      const talk = document.createElement(TALK_ELEMENT);
+      if (!customElements.get(element)) await import(TALK_URL);
+      const talk = document.createElement(element);
       talk.addEventListener("vam-talk-closed", () => {
         if (this._talk === talk) this._talk = null;
         this._render();
@@ -1951,7 +1964,7 @@ class VoicePersonaRouterPanel extends HTMLElement {
           class: "btn",
           disabled: !!this._avatar,
           onclick: () => {
-            this._avatar = { original: row.id, row: { name: row.name, engine: row.engine, url: row.url, avatar_id: row.avatar_id || "", enabled: row.enabled, elevenlabs_voice: row.elevenlabs_voice || "", elevenlabs_model: row.elevenlabs_voice ? row.elevenlabs_model || "" : "", elevenlabs_key: "", elevenlabs_key_set: !!row.elevenlabs_key_set }, errors: {} };
+            this._avatar = { original: row.id, row: { name: row.name, engine: row.engine, url: row.url, avatar_id: row.avatar_id || "", enabled: row.enabled, elevenlabs_voice: row.elevenlabs_voice || "", elevenlabs_model: row.elevenlabs_voice ? row.elevenlabs_model || "" : "", elevenlabs_key: "", elevenlabs_key_set: !!row.elevenlabs_key_set, call_agent: row.call_agent || "" }, errors: {} };
             this._render();
           },
         },
@@ -2024,7 +2037,7 @@ class VoicePersonaRouterPanel extends HTMLElement {
         "elevenlabs_voice",
         "ElevenLabs voice ID",
         h("input", { class: "input", type: "text", value: row.elevenlabs_voice || "", oninput: (ev) => (row.elevenlabs_voice = ev.target.value) }),
-        "Only for Face follows the emotion in the reply, under Advanced: this voice speaks the avatar's replies, so the face changes at the exact moment of each tag. Leave empty to not use ElevenLabs; the key is then forgotten."
+        "Only for Face follows the emotion in the reply, under Advanced: this voice speaks the avatar's replies, so the face changes at the exact moment of each tag. Leave empty to not use one."
       ),
       field(
         "elevenlabs_model",
@@ -2044,6 +2057,12 @@ class VoicePersonaRouterPanel extends HTMLElement {
           oninput: (ev) => (row.elevenlabs_key = ev.target.value),
         }),
         "Never shown again once saved. Leave empty to keep the saved one."
+      ),
+      field(
+        "call_agent",
+        "ElevenLabs agent for video calls",
+        h("input", { class: "input", type: "text", placeholder: "agent_…", value: row.call_agent || "", oninput: (ev) => (row.call_agent = ev.target.value) }),
+        "The ID of an agent you made in ElevenLabs. It can then be called from here, with this avatar as its body. Needs the API key above, which must be allowed to use ElevenAgents. What is said in a call goes to ElevenLabs and costs minutes there. Leave empty for no calls."
       ),
       h(
         "div",

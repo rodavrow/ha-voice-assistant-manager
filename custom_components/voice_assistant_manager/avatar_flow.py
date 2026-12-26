@@ -21,6 +21,7 @@ from homeassistant.helpers import selector
 
 from .avatar import (
     CONF_AVATAR_ID,
+    CONF_CALL_AGENT,
     CONF_ELEVENLABS_KEY,
     CONF_ELEVENLABS_MODEL,
     CONF_ELEVENLABS_VOICE,
@@ -35,7 +36,8 @@ from .elevenlabs import DEFAULT_MODEL
 CONF_NAME = "name"
 # A LiveTalking avatar id, as satellites accept it (avatar_devices.py).
 _AVATAR_ID = re.compile(r"^[A-Za-z0-9_-]{0,64}$")
-# What ElevenLabs voice ids, model ids and API keys look like, loosely: no spaces or slashes.
+# What ElevenLabs voice, agent and model ids and API keys look like, loosely: no spaces or
+# slashes.
 _VOICE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _MODEL = re.compile(r"^[a-z0-9_]{1,64}$")
 _KEY = re.compile(r"^[\x21-\x7e]{8,200}$")
@@ -49,27 +51,35 @@ def _is_avatar(hass: HomeAssistant, entity_id: str) -> bool:
 def _elevenlabs(
     values: Mapping[str, Any], previous: Mapping[str, Any], errors: dict[str, str]
 ) -> dict[str, str]:
-    """The ElevenLabs part of an avatar's data: empty without a voice.
+    """The ElevenLabs part of an avatar's data: empty without a voice or an agent.
 
     A key left empty keeps the one saved before, so the key never has to go to the page.
     """
     voice = str(values.get(CONF_ELEVENLABS_VOICE) or "").strip()
     typed = str(values.get(CONF_ELEVENLABS_KEY) or "").strip()
     model = str(values.get(CONF_ELEVENLABS_MODEL) or "").strip() or DEFAULT_MODEL
-    if not voice:
+    agent = str(values.get(CONF_CALL_AGENT) or "").strip()
+    if not voice and not agent:
         if typed:
             errors[CONF_ELEVENLABS_VOICE] = "elevenlabs_voice_missing"
         return {}
-    if not _VOICE.match(voice):
+    if agent and not _VOICE.match(agent):
+        errors[CONF_CALL_AGENT] = "invalid_call_agent"
+    if voice and not _VOICE.match(voice):
         errors[CONF_ELEVENLABS_VOICE] = "invalid_elevenlabs_voice"
-    if not _MODEL.match(model):
+    if voice and not _MODEL.match(model):
         errors[CONF_ELEVENLABS_MODEL] = "invalid_elevenlabs_model"
     key = typed or str(previous.get(CONF_ELEVENLABS_KEY) or "")
     if not key:
         errors[CONF_ELEVENLABS_KEY] = "elevenlabs_key_missing"
     elif not _KEY.match(key):
         errors[CONF_ELEVENLABS_KEY] = "invalid_elevenlabs_key"
-    return {CONF_ELEVENLABS_VOICE: voice, CONF_ELEVENLABS_MODEL: model, CONF_ELEVENLABS_KEY: key}
+    data = {CONF_ELEVENLABS_KEY: key}
+    if voice:
+        data |= {CONF_ELEVENLABS_VOICE: voice, CONF_ELEVENLABS_MODEL: model}
+    if agent:
+        data[CONF_CALL_AGENT] = agent
+    return data
 
 
 def validate_avatar(
@@ -124,6 +134,7 @@ def _schema() -> vol.Schema:
             vol.Optional(CONF_ELEVENLABS_KEY, default=""): selector.TextSelector(
                 selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
             ),
+            vol.Optional(CONF_CALL_AGENT, default=""): selector.TextSelector(),
         }
     )
 

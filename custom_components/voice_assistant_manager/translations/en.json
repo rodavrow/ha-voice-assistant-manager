@@ -309,6 +309,19 @@
       "talk_no_room": "The avatar server has no room for one more avatar right now. Wait until a display or a chat is done. If the server takes more than Voice Assistant Manager counts on, an administrator can raise \"Sessions the avatar server allows\" under Avatar on the Voice Manager page.",
       "talk_livetalking": "The avatar server did not open the avatar. Check that it is running and that its address under Avatar is right.",
       "talk_no_pipeline": "No voice pipeline can be used for talking to this assistant. It needs a voice assistant under Settings > Voice assistants with speech-to-text, this assistant as its conversation agent and this assistant's avatar voice as its text-to-speech.",
+      "call_not_yours": "Only Person 1 and Person 2 of this assistant can call it. Choose your Home Assistant user for one of them in its settings first.",
+      "call_no_agent": "This assistant has no ElevenLabs agent to call. Enter its agent ID and an API key in the avatar's settings first.",
+      "call_not_open": "This call is not open any more. Close this and call again.",
+      "call_key": "ElevenLabs refused the API key. Check the key in the avatar's settings, and that it may use ElevenAgents.",
+      "call_agent": "ElevenLabs does not know this agent. Check the agent ID in the avatar's settings.",
+      "call_elevenlabs": "ElevenLabs could not be reached, or the connection to it was lost. Try again in a moment.",
+      "call_format": "This agent's voice comes in a format the avatar cannot take. Set the agent's output format to PCM 16000 Hz in ElevenLabs.",
+      "call_avatar_lost": "The avatar server does not take the voice, so the call was ended. Check that it is running and up to date.",
+      "call_time_up": "The call was ended because it reached the longest time a call may take.",
+      "call_silent": "The call was ended because nobody spoke for a minute.",
+      "call_agent_left": "The assistant ended the call.",
+      "call_broke_off": "ElevenLabs ended the call: {reason}",
+      "call_failed": "The call was ended by an unexpected error. The Home Assistant log says more.",
       "talk_no_router": "That assistant is not available. Reload the page and try again.",
       "photo_instructions_too_long": "The extra instructions for looking at photos may be 500 characters at most. Shorten them.",
       "photo_no_agent": "No agent is chosen to look at photos. Choose one under Assistant > Avatar > Photos.",
@@ -988,7 +1001,8 @@
             "avatar_id": "LiveTalking avatar",
             "elevenlabs_voice": "ElevenLabs voice ID",
             "elevenlabs_model": "ElevenLabs model",
-            "elevenlabs_key": "ElevenLabs API key"
+            "elevenlabs_key": "ElevenLabs API key",
+            "call_agent": "ElevenLabs agent for video calls"
           },
           "data_description": {
             "name": "The name of the new text-to-speech entity, for example Ada avatar.",
@@ -996,9 +1010,10 @@
             "url": "For example http://livetalking.local:8010. Every viewer of LiveTalking hears this assistant.",
             "enabled": "When on, satellites whose wake word uses this assistant show the avatar, if their firmware has avatar mode, and the LiveTalking page gets a copy. When off, everything goes back to normal.",
             "avatar_id": "The avatar a satellite in avatar mode asks LiveTalking for, for example ada. Leave empty for the server's default.",
-            "elevenlabs_voice": "Only for Face follows the emotion in the reply (under Advanced). The ElevenLabs voice that speaks this avatar's replies, so the face can change at the exact moment of each tag. Leave empty to not use ElevenLabs; the key is then forgotten.",
+            "elevenlabs_voice": "Only for Face follows the emotion in the reply (under Advanced). The ElevenLabs voice that speaks this avatar's replies, so the face can change at the exact moment of each tag. Leave empty to not use one.",
             "elevenlabs_model": "Empty: eleven_v3, the model that performs audio tags such as [laughs].",
-            "elevenlabs_key": "Your ElevenLabs API key. It is never shown again; leave this empty to keep the saved one."
+            "elevenlabs_key": "Your ElevenLabs API key. It is never shown again; leave this empty to keep the saved one.",
+            "call_agent": "The ID of an ElevenLabs agent, starting with agent_. It can then be called from the Voice Manager page, with this avatar as its body. What is said in a call goes to ElevenLabs and costs minutes there. Leave empty for no calls."
           }
         },
         "reconfigure": {
@@ -1012,7 +1027,8 @@
             "avatar_id": "LiveTalking avatar",
             "elevenlabs_voice": "ElevenLabs voice ID",
             "elevenlabs_model": "ElevenLabs model",
-            "elevenlabs_key": "ElevenLabs API key"
+            "elevenlabs_key": "ElevenLabs API key",
+            "call_agent": "ElevenLabs agent for video calls"
           },
           "data_description": {
             "name": "The name of the new text-to-speech entity, for example Ada avatar.",
@@ -1020,9 +1036,10 @@
             "url": "For example http://livetalking.local:8010. Every viewer of LiveTalking hears this assistant.",
             "enabled": "When on, satellites whose wake word uses this assistant show the avatar, if their firmware has avatar mode, and the LiveTalking page gets a copy. When off, everything goes back to normal.",
             "avatar_id": "The avatar a satellite in avatar mode asks LiveTalking for, for example ada. Leave empty for the server's default.",
-            "elevenlabs_voice": "Only for Face follows the emotion in the reply (under Advanced). The ElevenLabs voice that speaks this avatar's replies, so the face can change at the exact moment of each tag. Leave empty to not use ElevenLabs; the key is then forgotten.",
+            "elevenlabs_voice": "Only for Face follows the emotion in the reply (under Advanced). The ElevenLabs voice that speaks this avatar's replies, so the face can change at the exact moment of each tag. Leave empty to not use one.",
             "elevenlabs_model": "Empty: eleven_v3, the model that performs audio tags such as [laughs].",
-            "elevenlabs_key": "Your ElevenLabs API key. It is never shown again; leave this empty to keep the saved one."
+            "elevenlabs_key": "Your ElevenLabs API key. It is never shown again; leave this empty to keep the saved one.",
+            "call_agent": "The ID of an ElevenLabs agent, starting with agent_. It can then be called from the Voice Manager page, with this avatar as its body. What is said in a call goes to ElevenLabs and costs minutes there. Leave empty for no calls."
           }
         }
       },
@@ -1035,6 +1052,7 @@
         "invalid_elevenlabs_voice": "An ElevenLabs voice ID has letters, digits, _ and - only.",
         "invalid_elevenlabs_model": "An ElevenLabs model ID has lower-case letters, digits and _ only, such as eleven_v3.",
         "elevenlabs_key_missing": "Enter your ElevenLabs API key.",
+        "invalid_call_agent": "An ElevenLabs agent ID has letters, digits, _ and - only.",
         "invalid_elevenlabs_key": "That does not look like an ElevenLabs API key: no spaces, 8 to 200 characters."
       }
     }

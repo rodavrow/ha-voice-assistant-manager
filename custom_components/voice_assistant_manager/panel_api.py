@@ -25,11 +25,12 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.translation import async_get_translations
 
-from . import incidents, recordings, recordings_api, stage, talk, talk_api
+from . import call_api, incidents, recordings, recordings_api, stage, talk, talk_api
 from . import photo as photos
 from .announce import writer_agent
 from .avatar import (
     CONF_AVATAR_ID,
+    CONF_CALL_AGENT,
     CONF_ELEVENLABS_KEY,
     CONF_ELEVENLABS_MODEL,
     CONF_ELEVENLABS_VOICE,
@@ -213,6 +214,7 @@ def _avatars(hass: HomeAssistant, entry: ConfigEntry) -> list[dict[str, Any]]:
             "elevenlabs_model": str(sub.data.get(CONF_ELEVENLABS_MODEL) or "") or DEFAULT_MODEL,
             # Never the key itself.
             "elevenlabs_key_set": bool(sub.data.get(CONF_ELEVENLABS_KEY)),
+            "call_agent": str(sub.data.get(CONF_CALL_AGENT) or ""),
         }
         for sub_id, sub in entry.subentries.items()
         if sub.subentry_type == AVATAR
@@ -915,6 +917,58 @@ def ws_talk_close(
     connection.send_result(msg["id"], {"ok": True})
 
 
+# A video call with an assistant's ElevenLabs agent (call.py).
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{PREFIX}/call/open",
+        vol.Required("entry_id"): str,
+        vol.Required("sdp"): vol.All(str, vol.Length(min=1, max=talk_api.MAX_SDP)),
+    }
+)
+@websocket_api.async_response
+async def ws_call_open(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Open the assistant's avatar for a call. The agent comes in with call/start."""
+    await call_api.async_open(hass, connection, msg, _entry(hass, msg["entry_id"]))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{PREFIX}/call/start",
+        vol.Required("entry_id"): str,
+        vol.Required("call"): vol.All(str, vol.Length(min=1, max=255)),
+    }
+)
+@websocket_api.async_response
+async def ws_call_start(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Bring in the agent, and report the call to the page until it ends."""
+    await call_api.async_start(hass, connection, msg, _entry(hass, msg["entry_id"]))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{PREFIX}/call/close",
+        vol.Required("entry_id"): str,
+        # Left out by a page whose call was never opened.
+        vol.Optional("call", default=""): vol.All(str, vol.Length(max=255)),
+    }
+)
+@callback
+def ws_call_close(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Hang up the page's own call."""
+    call_api.close(hass, connection, msg)
+
+
 def chat_default_limits(hass: HomeAssistant) -> dict[str, Any]:
     """The limits a chat starts with, as saved on the Voice Manager page."""
     return asdict(chat_defaults(hass))
@@ -1155,6 +1209,7 @@ _AVATAR_FORM = vol.Schema(
         vol.Optional("elevenlabs_voice", default=""): str,
         vol.Optional("elevenlabs_model", default=""): str,
         vol.Optional("elevenlabs_key", default=""): str,
+        vol.Optional("call_agent", default=""): str,
     }
 )
 
@@ -1472,6 +1527,9 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_talk_set_zoom,
         ws_talk_photo,
         ws_talk_photo_clear,
+        ws_call_open,
+        ws_call_start,
+        ws_call_close,
         ws_photo_test,
         ws_chat_save_defaults,
         ws_chat_save_stage,
