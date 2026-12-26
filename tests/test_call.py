@@ -249,12 +249,12 @@ async def test_two_answers_go_out_on_one_reply_held_in_between(line, eleven, liv
 
 async def test_a_short_answer_is_padded_so_that_livetalking_lets_it_go(line, eleven, live):
     """After a hold LiveTalking keeps up to 300 ms until more audio comes."""
+    answer = b"\x01\x02" * 1600
     with patch.object(call_voice, "HOLD_AFTER", 0.02):
         await started(line)
-        await eleven.speaks(b"\x01\x02" * 1600, 1)
-        await until(lambda: len(live.reply.pcm) > 3200)
-
-    assert len(live.reply.pcm) - 3200 > 16000 * 2 * 0.3
+        await eleven.speaks(answer, 1)
+        # More than 0.3 s has to follow the answer itself.
+        await until(lambda: len(live.reply.pcm.partition(answer)[2]) > 16000 * 2 * 0.3)
 
 
 async def test_what_was_said_is_shown(line, eleven):
