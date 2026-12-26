@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Final
 
-from .emotion import NEUTRAL
+from .emotion import AUDIO_TAG, NEUTRAL
 from .face_timeline import (
     Timed,
     face_marks,
@@ -22,9 +22,9 @@ from .face_timeline import (
     tag_report,
 )
 
-# How long a spoken letter takes, about, for a voice that brings no timings: measured on
-# ElevenLabs speech with timings, pauses included.
-LETTER_SECONDS: Final = 0.075
+# How long a spoken letter takes, about, for a voice that brings no timings. On the short
+# side: a face a little early looks better than one that is late.
+LETTER_SECONDS: Final = 0.065
 # Timings that end this much later than their piece of audio do not count from its start.
 _SLACK: Final = 0.25
 
@@ -68,17 +68,19 @@ class CallFaces:
 
     def _place(self) -> Placed:
         """The changes whose time has become known."""
-        if not self._text:
+        # A voice that times its tags too tells them before the words come.
+        text = self._text or "".join(char for char, _start, _end in self._timings)
+        if not self._text and not AUDIO_TAG.search(text):
             return []
         placed: Placed = []
-        marks = face_marks(self._text, self._accepted, self._table)
+        marks = face_marks(text, self._accepted, self._table)
         if not self._opened:
             self._opened = True
-            if not marks or letters_before(self._text, marks[0].position):
+            if not marks or letters_before(text, marks[0].position):
                 # The last face of the answer before does not stay.
                 placed.append((NEUTRAL, self._start))
         for mark in marks[self._given :]:
-            letters = letters_before(self._text, mark.position)
+            letters = letters_before(text, mark.position)
             if letters == 0:
                 at = self._start
             elif self._timings:

@@ -38,8 +38,9 @@ _TAIL: Final = b"\x00" * int(_BYTES_PER_SECOND * 0.32)
 # How far the avatar runs behind the audio it is sent, roughly. Only for `speaking`.
 BEHIND: Final = 0.5
 # The agent's voice comes faster than it is said. LiveTalking gets it this far ahead, in
-# pieces: a face change that comes later than its audio could only show after all of it.
-AHEAD: Final = 2.0
+# pieces: a face change that comes later than its audio can only show after all of it. More
+# than LiveTalking's own 0.3 s buffer, so a hiccup on the network does not make a gap.
+AHEAD: Final = 1.0
 _PIECE: Final = int(_BYTES_PER_SECOND * 0.2)
 # The words of an answer, with the face it starts with, come just after its first audio,
 # which waits this long for them.

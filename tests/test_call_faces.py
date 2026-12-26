@@ -109,3 +109,13 @@ def test_a_new_answer_forgets_the_one_before():
     answer.begin(9.0)
 
     assert answer.said("[happy] Cd.") == [("happy", 9.0)]
+
+
+def test_a_voice_that_times_its_tags_gives_the_faces_before_the_words_come():
+    answer = faces()
+    answer.begin(0.0)
+
+    placed = answer.spoken(timed("[happy] Ab. [laughs] Cd."), at=0.0, seconds=2.4)
+
+    assert [(face, round(at, 3)) for face, at in placed] == [("happy", 0.0), ("laughing", 1.0)]
+    assert answer.said("[happy] Ab. [laughs] Cd.") == []

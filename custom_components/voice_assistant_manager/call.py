@@ -103,8 +103,9 @@ class Call:
         self._last_loud: float | None = None
         # The words of the answer being said: set once they came. None between answers.
         self._words: asyncio.Event | None = None
-        # Where that answer started, in seconds of the call's speech.
+        # Where that answer started, in seconds of the call's speech, and when.
         self._started_at = 0.0
+        self._first_audio = 0.0
 
     @callback
     def end(self) -> None:
@@ -226,6 +227,8 @@ class Call:
             return
         self._answer_words()
         at = self._voice.position
+        if at == self._started_at:
+            self._first_audio = time.monotonic()
         if at == self._started_at and self._last_loud is not None:
             _LOGGER.debug(
                 "Call: the answer came %.2f s after the person stopped speaking, %s",
@@ -245,9 +248,11 @@ class Call:
             # Only what is left of an answer that was interrupted: its faces are done.
             return
         words = self._answer_words()
+        words_late = self._voice.position > self._started_at
         if self._faces is not None:
             _LOGGER.debug(
-                "Call: the words came with %.2f s of their audio; tags: %s",
+                "Call: the words came %.2f s after the voice, with %.2f s of it here; tags: %s",
+                time.monotonic() - self._first_audio if words_late else 0.0,
                 self._voice.position - self._started_at, self._faces.report(answer.text),
             )
             self._show(self._faces.said(answer.text))
