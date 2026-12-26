@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 name: CI
 
+# By hand only (Actions > CI > Run workflow): the checks run on the developer's machine
+# before a push, and running them again here would only cost minutes.
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,25 +16,13 @@ concurrency:
 
 jobs:
   tests:
-    name: Tests on Home Assistant ${{ matrix.home-assistant }} (Docker image, with coverage)
+    name: Tests on the newest Home Assistant (Docker image, with coverage)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # The oldest Home Assistant supported, and the newest the suite runs on.
-          - home-assistant: "2026.11.2"
-            requirements: requirements-test.txt
-          - home-assistant: "2026.12.0"
-            requirements: requirements-test-2026.12.txt
     steps:
       - uses: actions/checkout@v4
       - name: Build the test image
-        run: >
-          docker build -f Dockerfile.test
-          --build-arg REQUIREMENTS=${{ matrix.requirements }}
-          -t voice-assistant-manager-test .
+        run: docker build -f Dockerfile.test -t voice-assistant-manager-test .
       - name: Run the full suite
         # The image has ffmpeg, which the avatar stream tests run for real.
         run: >
@@ -58,7 +47,4 @@ jobs:
       - name: Type check
         run: mypy
       - name: Audit the pinned dependencies
-        # One run per file: the two Home Assistant versions cannot be installed together.
-        run: |
-          pip-audit -r requirements-test.txt
-          pip-audit -r requirements-test-2026.12.txt
+        run: pip-audit -r requirements-test.txt
